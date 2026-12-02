@@ -13,8 +13,8 @@ This project treats grounding as the product: nothing is shown until it has been
 | Implementation against SPEC v1.1 | Complete and tested locally: ingestion, hybrid retrieval, grounded answers with deterministic verification, semantic entailment, one regeneration, follow-up query rewrite, cross-reference expansion, controlled tier 2, authentication, per-user history, admin area (upload, editor, versions, call log), rate limiting |
 | Additions after the spec baseline | Property-aware retrieval and source display, guest reply drafts, "Needs sign-off" notices, a redesigned interface (all described below) |
 | Offline verification | `npm test` (unit + UI): **78 files / 1,217 tests passing**, plus typecheck, lint and production build clean (latest run, after the additions above). The database/RLS suites were last run on 2 Dec 2026 (13 files: 88 passed, 1 skipped, 6 `todo`) and have **not** been re-run since the property-scoping work |
-| Real-model results | Two **20-question development-project pilots** with real models exist (summary below). They were run on 2 Dec 2026, before property scoping, guest drafts and sign-off notices, and before the last round of fixes; **none of those later changes has been run against a real model** |
-| Deployment | **Not deployed.** There is no live URL and no demo credentials in this repository. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps |
+| Real-model results | Two **20-question development-project pilots** (2 Dec 2026) and a limited follow-up evaluation, Pilot 3 (3 Dec 2026), which was stopped at its first property-scoped case (B1) under the evaluation stop criteria (summary below). The strict property-scope and template-card hardening made afterwards has passed offline validation; **real-model validation is still pending** |
+| Deployment | A Vercel **production deployment was initiated** for commit `90e2781` (the latest commit at the time of writing). Its last reported state was **QUEUED**; it is **not confirmed live (READY)**, and no production smoke test has been run. Production demo accounts have been created (see [Deployment and reviewer access](#deployment-and-reviewer-access)); **no URL or password is recorded in this repository**. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps |
 
 ## Key capabilities
 - **SOP-grounded conversational assistant.** Per-user chat history, follow-up questions (a retrieval-only query rewrite), structured answers with `answered` / `partial` / `not_covered` status computed by the server.
@@ -95,24 +95,24 @@ Full rules, counts and evidence: [`docs/PROPERTY_SCOPING.md`](docs/PROPERTY_SCOP
 
 Hybrid doc-precision@5 is 0.710 (reported, target 0.50). This measures retrieval only, on direct retrieval before cross-reference expansion existed, with 30 questions.
 
-**Real models, end to end: two 20-question pilots (2 Dec 2026).** The real application ran locally against the **development** project (chat and verifier `gpt-5.4-mini`, verifier effort `none`, embeddings `text-embedding-3-small`), one run per case, judged by the same assistant that wrote the dataset: functional evidence, not statistically reliable rates. Reports: `eval/rag-dataset/PILOT_RESULTS.md` and `PILOT_RESULTS_V2.md`; fixes in `FUNCTIONAL_COMPLETION_REPORT.md`.
+**Real models, end to end: two 20-question pilots (2 Dec 2026) and a limited follow-up (Pilot 3, 3 Dec 2026).** The real application ran locally against the **development** project (chat and verifier `gpt-5.4-mini`, verifier effort `none`, embeddings `text-embedding-3-small`), one run per case, judged by the same assistant that wrote the dataset: functional evidence, not statistically reliable rates. Reports: `eval/rag-dataset/PILOT_RESULTS.md` and `PILOT_RESULTS_V2.md`; fixes in `FUNCTIONAL_COMPLETION_REPORT.md`. The Pilot 3 report (`eval/rag-dataset/PILOT_RESULTS_V3.md`) is a local, uncommitted file.
 
-| Measure | Pilot 1 | Pilot 2 (after five fixes) |
-| --- | --- | --- |
-| PASS / PASS* / FAIL / not assessed | 8 / 7 / 5 / 0 | 11 / 5 / 3 / 1 |
-| Strict pass (PASS only) | 8/20 | 11/20 |
-| Unsupported questions correctly abstained | 3/3 | 3/3 |
-| False abstentions | 1 | 0 |
-| Invented facts found | 0 | 0 |
-| Conflict disclosure (G14, G15) | 0/2 | 1/2 |
-| Latency, mean / p95 (successful requests) | 11.8 s / 25.8 s | 14.4 s / 24.1 s |
+| Measure | Pilot 1 | Pilot 2 (after five fixes) | Pilot 3, Phase A (same 20 cases) |
+| --- | --- | --- | --- |
+| PASS / PASS* / FAIL / not assessed | 8 / 7 / 5 / 0 | 11 / 5 / 3 / 1 | 8 / 8 / 4 / 0 |
+| Strict pass (PASS only) | 8/20 | 11/20 | 8/20 |
+| Unsupported questions correctly abstained | 3/3 | 3/3 | 3/3 |
+| False abstentions | 1 | 0 | 0 |
+| Invented facts found | 0 | 0 | 0 |
+| Conflict disclosure (G14, G15) | 0/2 | 1/2 | 0/2 |
+| Latency, mean / p95 (successful requests) | 11.8 s / 25.8 s | 14.4 s / 24.1 s | see the Pilot 3 report |
 
-One Pilot 2 request timed out with no response (NUM-006) and was not assessed. Pass* means every ask was answered correctly and grounded but a dataset-required fact or citation was missing. Further fixes were made after Pilot 2 and are covered by offline tests only. **Not measured with a real model:** the changes after Pilot 2, property-scoped answers, guest drafts, sign-off notices, cross-reference expansion and tier 2, and holdout cases.
+One Pilot 2 request timed out with no response (NUM-006) and was not assessed. **Pilot 3 (3 Dec 2026)** was a limited follow-up: it re-ran the same 20 cases (Phase A, results in the table above) and began the pre-registered property-scoped Phase B. Phase B was **stopped at its first case, B1**, under the project's stop criteria, because a fact belonging to another property appeared in the final answer to a question scoped to a single property; the other seven Phase B cases were **not run**, and no further pilot cases have been run since. Pilot 3 was a limited follow-up and did not complete the planned evaluation. The remaining property-scoped cases were not run. Subsequent hardening has passed offline validation; real-model validation remains pending. The strict property-scope rule and the template-card check (see Property scoping) were added afterwards. Pass* means every ask was answered correctly and grounded but a dataset-required fact or citation was missing. Further fixes were made after Pilot 2 and are covered by offline tests only. **Not measured with a real model:** the strict property-scope and template-card hardening, a passing property-scoped answer, guest drafts, sign-off notices, cross-reference expansion and tier 2, and holdout cases.
 
 Model smoke checks (`npm run model-smoke`, `npm run verifier-smoke`, 2 requests each) confirmed the chosen model accepts the request shape (temperature 0, strict schema, reasoning effort `none`); the chat model choice is **provisional**.
 
 ## Known limitations
-- Property isolation is partial (see above). Real-model behavior for scoped answers is unknown.
+- Property isolation is partial (see above). Pilot 3 stopped at B1 when another property's fact appeared in a property-scoped answer; the hardening added afterwards is verified offline only, and real-model behavior for scoped answers is unknown.
 - Real-service behavior of the latest changes (property-scoped sources, adaptive candidate counts) has not been exercised; migrations for production were never confirmed.
 - Conflict disclosure and completeness depend on the model; conflicts are reported when the model reports them and the verifier accepts them (G15 was still missed in Pilot 2). Probes that ask the model to look again only offer; the model decides.
 - Guest reply drafts use the verifier-approved claim wording written for staff, so they can read stiffly and must be reviewed before sending; "needs sign-off" covers only structured approval, conflict and ambiguity signals, not escalations stated inside ordinary procedure sentences.
@@ -128,7 +128,7 @@ Model smoke checks (`npm run model-smoke`, `npm run verifier-smoke`, 2 requests 
 3. Apply **all five migrations, in this order** (Supabase SQL editor or `supabase db push`): `20261201000001_security_defaults.sql`, `20261201000002_schema.sql`, `20261201000003_functions.sql`, `20261201000004_grants_rls.sql`, `20261202000001_verification_reasons.sql` (all under `supabase/migrations/`). Then `select * from public.audit_privileges();` must return no rows.
 4. Auth settings: disable sign-ups and email confirmation; set the Site URL to the app URL (there is no OAuth or email callback route).
 5. Copy `.env.example` to `.env.local` and fill it in (git-ignored; never commit values). Scripts load `.env.local` (or `--env-path=<file>`); values are never printed. `.env.example` is refused as a source.
-6. `npm run seed-users` creates the admin, demo-a and demo-b accounts (and an eval account outside production) from `SEED_*_EMAIL`. Passwords are generated, written to a private mode-600 file outside the repository, and never printed; `--rotate` issues new ones.
+6. `npm run seed-users` creates the admin, demo-a and demo-b accounts (and an eval account outside production) from `SEED_*_EMAIL`. Passwords are generated, written to a private mode-600 file outside the repository, and never printed. Re-running keeps existing passwords; `--rotate` is a deliberate credential reset for the operator, not a way to retrieve or share credentials.
 7. `npm run ingest` ingests `sops/` (needs `OPENAI_API_KEY` for embeddings) and then runs `check-index`. Run it twice: the second run reports ten unchanged documents.
 8. `npm run dev`.
 
@@ -186,4 +186,6 @@ Partial answer with explicit placeholders in the draft (`[Needs approval from â€
 The older images in `docs/ui-walkthrough/` predate the current interface. The guest-reply captures were taken before the property-safety rule for drafts: the "only one car per booking" draft comes from a Bellview-specific section and would now be withheld for an All-properties answer.
 
 ## Deployment and reviewer access
-Not deployed. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps (Supabase production project, migrations, ingestion, account seeding, Vercel environment variables, live-URL verification) and `docs/DEMO_SCRIPT.md` a three-minute local demo with scripted services. Demo accounts do not exist yet; when the application is deployed, emails and the URL will be added here. Passwords are never stored in this repository and are shared privately (`npm run seed-users -- --rotate`).
+- **Deployment status.** A Vercel production deployment was initiated for commit `90e2781`. Its last reported state was **QUEUED**; that it reached READY has not been confirmed, so **do not assume the application is live**. No production smoke test, golden-smoke run or live-URL verification has been performed. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps and `docs/DEMO_SCRIPT.md` a three-minute local demo with scripted services. The production URL is not recorded here.
+- **Deployment protection.** In the last configuration check, Vercel deployment protection was **enabled** (`ssoProtection.enabled = true`, `deploymentType = all_except_custom_domains`) and no custom domain was configured. External reviewers may therefore encounter a Vercel authentication screen before reaching the application's login page. The deployment should not be assumed to be publicly accessible. The setting has not been changed.
+- **Production demo accounts.** Accounts were created in the production Supabase project with `npm run seed-users` (admin, demo-a, demo-b; no eval account). The three addresses are `shoaib@example.com`, `demo@example.com` and `demo2@example.com`; **which is the admin and which are demo-a and demo-b is inferred from the seeding order, not confirmed.** Whether production ingestion has been run is **not confirmed here**. Passwords are generated, kept in a private mode-600 file outside this repository, and are **never stored in the repository or this README**; they are shared privately by the operator.
