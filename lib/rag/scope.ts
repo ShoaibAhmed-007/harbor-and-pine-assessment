@@ -122,6 +122,24 @@ export function scopedMentions(text: string, scope: PropertyScope): Set<string> 
   }
   return out;
 }
+// Strict scope for a request scoped to one property: every property reference in the ORIGINAL text, wherever it sits (an exception clause, a parenthetical, a
+// table cell, a quotation), other than the selected property. Unlike scopedMentions nothing is stripped before matching. An alias that names a group containing the
+// selected property ("Riverside" or "Riverside Duplex" for Riverside Duplex A) is not another property. Returns canonical (normalized) names, sorted.
+export function otherPropertyReferences(text: string, scope: PropertyScope, selected: string): string[] {
+  let t = normalizeText(maskCompanyName(text));
+  const out = new Set<string>();
+  for (const alias of Object.keys(scope.aliases).sort((x, y) => y.length - x.length || x.localeCompare(y))) {
+    const re = new RegExp(bounded(alias).source, "g");
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(t)) !== null) {
+      const names = scope.aliases[alias];
+      if (!names.includes(selected)) names.forEach((n) => out.add(n));
+      t = t.slice(0, m.index) + " ".repeat(m[0].length) + t.slice(m.index + m[0].length);
+      re.lastIndex = m.index + m[0].length;
+    }
+  }
+  return [...out].sort();
+}
 // The part of a quoted fragment that says what it is about: the first cell of a table row, otherwise the whole fragment.
 export function fragmentSubject(fragment: string): string {
   if (!fragment.includes("|")) return fragment;

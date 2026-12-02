@@ -36,6 +36,7 @@ describe("scoped source cards", () => {
     expect(within(card).getByText("Never send door codes earlier than 12:00 PM on the arrival day")).toBeInTheDocument();   // the exact verified fragment
     expect(within(card).queryByRole("button", { name: "View full section" })).toBeNull();
     expect(within(card).getByTestId("source-scope-notice")).toHaveTextContent(/information for other properties/);
+    expect(within(card).getByTestId("source-scope-notice")).not.toHaveTextContent(/exactly what the SOP says/);
   });
   it("a filtered section shows the unchanged remaining text and how many lines are not shown", async () => {
     const user = userEvent.setup();

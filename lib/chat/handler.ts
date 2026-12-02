@@ -140,7 +140,7 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   if (outcome.kind === "answer") {
     // messages.answer is returned to clients, so it is stored in the client-safe shape (no per-claim verification, so no verifier
     // reason). The full verification record, reasons included, goes only to citations.verification and llm_calls (A8).
-    payload = { ...base, status: outcome.answer.status, content: renderPlainText(outcome.answer, outcome.context, { lowConfidence: outcome.lowConfidence }),
+    payload = { ...base, status: outcome.answer.status, content: renderPlainText(outcome.answer, outcome.context, { lowConfidence: outcome.lowConfidence, propertyScope: outcome.scope?.propertyScope, selectedProperty: outcome.scope?.selectedProperty }),
       answer: withScope(toClientAnswer(outcome.answer), property), citations: buildCitations(outcome.answer), llm_calls: outcome.llmCalls,
       verification_reasons: outcome.verificationReasons };
   } else {

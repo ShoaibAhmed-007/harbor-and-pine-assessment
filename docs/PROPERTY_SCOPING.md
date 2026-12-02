@@ -39,7 +39,7 @@ lines (spaces 1-2 Unit A, 3-4 Unit B) that are not separable. `tests/unit/proper
 2. **Claim verification** (`verifyStage1`): D6 uses the selected property as the scope, and D6b (`lib/rag/segments.ts`) drops a claim that asserts a
    value that, in its cited line, belongs only to other properties. D6b reads exactly three written patterns, never anything else:
    `<value> at all properties except <P>, where <other>` (SOP10#5), `<value> (<P>: <other>)` (SOP02#2), `**<value>** for <properties>` (SOP02#5.2),
-   plus "`<P>` does not offer `<thing>`" for the matching table row (SOP02#4.1). A claim stating both values, and every other line, is not judged.
+   plus "`<P>` does not offer `<thing>`" for the matching table row (SOP02#4.1). Every other line is not judged by D6b (see the strict rule below).
 3. **Aliases** (`lib/rag/scope.ts`): "Bellview 1207"; "Riverside A", "Riverside A & B", "each Riverside unit"; a bare "Riverside" counts as the
    Riverside group for claim checks (it is never evidence that one particular unit is meant, and never changes eligibility). The company name
    "Harbor & Pine Stays" is never a property.
@@ -71,13 +71,29 @@ valid global claims kept; byte-identical filtered views; the stored scope surviv
 `tests/unit/rewrite-scope.test.ts`, `tests/unit/guest-reply-safety.test.ts`, `tests/ui/template-scope.test.tsx`, `tests/ui/guest-reply-safety.test.tsx` cover the rewrite history,
 the deposit and pet-policy tables in drafts, and template scoping.
 
+## Strict other-property rule (stage 1, emergency B1 fix)
+With a property selected, `otherPropertyReferences` (lib/rag/scope.ts) scans the ORIGINAL text, with nothing stripped (unlike `scopedMentions`, which
+ignores exceptions and parentheticals), using the canonical property names and aliases. Any other property, in any position, rejects:
+- a claim (its text or any quotation fragment): `d6:other_property`, the claim is dropped;
+- a relationship source quotation: the source is dropped (a relationship needs two surviving sources);
+- a not-covered quotation: dropped, the reason falls back to "absent" and no quotation is shown.
+- a template claim: the card (title and body, read from the stored section) is checked like a quotation, so the Bellview-only P2 card is rejected for any other property and kept for Bellview.
+`renderPlainText` (the persisted `messages.content`) also replaces a card that names another property with a fixed "not shown for this property" line when the pipeline outcome carries a property scope (defence in depth; the screen reads `answer`, not `content`).
+A narrow claim and quotation about the selected property (or about all properties) still pass. With no property selected nothing changes.
+A scope rejection triggers the existing single regeneration with the data-only line "property scope: this answer is for X only. Remove every
+reference to any other property ... quote only the source span that applies to X or to all properties." The retry is verified by the same stage 1;
+the final answer is only ever the verified survivors, so rejected text is never displayed. The disabled source card no longer calls a quotation
+safe: it says a quotation is shown only if it passed the check that excludes other properties' names and details.
+
 ## Remaining limitations (isolation is NOT complete)
 - **Implicit exclusions are not enforced.** SOP04#4 provider rows do not apply to Bellview (building-provided internet) but no written pattern says so;
   pet fees and rules (SOP08) are shown for pet-free properties; SOP01#6 "Otherwise". A test documents the SOP04#4 case.
-- D6b judges one cited line against the three patterns. A claim that merges a general value and another property's value in its own words, or
-  quotes a different line, is not caught. A claim naming another property in a parenthesis is still not blocked (existing D6 design).
-- Relationships and not-covered items are still not property-checked, and the verifier and generation prompts do not know the selected property
-  (a prompt change needs approval; it would be the next most valuable step).
+- D6b judges one cited line against the three patterns; the strict rule below is what blocks merged claims and quotations.
+- The strict rule rejects, it does not trim: a claim that can only be quoted with the other property's text in the same span (for example a
+  table row with an "(Oak Street only)" parenthetical, or an exception clause) is dropped and must be re-quoted narrowly, otherwise the answer abstains.
+  A bare "Riverside" is a group alias: it is accepted for Riverside A/B but flagged for any other selected property.
+- The verifier and generation prompts do not know the selected property (a prompt change needs approval). The only guidance the model gets is the data-only regeneration feedback.
+- G14 conflict handling is unchanged; a conflict resting on a rejected relationship source is not shown.
 - Per-unit lines inside SOP03#3.4 (Unit A / Unit B spaces) and a bare "Riverside" are not separable.
 - The SOP Library (`/api/sops`, `/api/sops/{docKey}`) applies the same display rules and is equally not access control. Its `property=all` view and `/api/sources` without `property` return full sections to any signed-in user.
 - Source cards are a display filter, not access control: `/api/sources` without `property` still returns full sections to any signed-in user.

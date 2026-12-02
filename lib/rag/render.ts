@@ -2,6 +2,7 @@ import type { ContextSection } from "./types";
 import type { VerifiedAnswer } from "./schema";
 import { extractTemplateCard } from "./templates";
 import { chipLabel } from "@/lib/shared/chip";
+import { otherPropertyReferences, type PropertyScope } from "./scope";
 import { ABSTENTION_OPENING, BANNERS, NOT_COVERED_SENTENCES, ROLE_NOTICE } from "./strings";
 
 // Plain-text rendering of exactly what the answer card will show (A7 Persistence: messages.content). Only verified
@@ -10,7 +11,7 @@ import { ABSTENTION_OPENING, BANNERS, NOT_COVERED_SENTENCES, ROLE_NOTICE } from 
 
 export { chipLabel };
 
-export function renderPlainText(answer: VerifiedAnswer, context: Map<string, ContextSection>, opts: { lowConfidence?: boolean } = {}): string {
+export function renderPlainText(answer: VerifiedAnswer, context: Map<string, ContextSection>, opts: { lowConfidence?: boolean; propertyScope?: PropertyScope | null; selectedProperty?: string | null } = {}): string {
   const out: string[] = [];
   const spanOf = (askId: string) => answer.asks.find((a) => a.id === askId)?.question_span ?? "";
   const sources = new Set<string>();
@@ -32,6 +33,9 @@ export function renderPlainText(answer: VerifiedAnswer, context: Map<string, Con
     if (c.kind === "template" && c.template_id) {
       const sec = context.get(c.handle);
       const card = sec ? extractTemplateCard(sec.content_md, c.template_id) : null;
+      // A card that names another property is never persisted for a property-scoped answer (stage 1 already rejects such a claim; this is defence in depth).
+      const foreign = !!card && !!opts.propertyScope && !!opts.selectedProperty && otherPropertyReferences(`${card.title}\n${card.text}`, opts.propertyScope, opts.selectedProperty).length > 0;
+      if (card && foreign) { out.push(`- Template ${c.template_id} is not shown for this property. ${chip(c.section_key)}`); continue; }
       if (card) { out.push(`- ${card.title}\n${card.text} ${chip(c.section_key)}`); continue; }
     }
     out.push(`- ${c.text}${c.kind === "authority" && c.actor ? ` (Approval: ${c.actor})` : ""} ${chip(c.section_key)}`);

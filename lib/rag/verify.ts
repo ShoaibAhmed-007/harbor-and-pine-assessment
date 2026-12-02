@@ -2,7 +2,7 @@ import type { ContextSection } from "./types";
 import { normalizeLines, normalizeText, type NormLine } from "./normalize";
 import { fragmentLimits, verifyQuote, type QuoteFailure } from "./quotes";
 import { completeTableHeaders } from "./tables";
-import { propertyScopeConflict, type PropertyScope } from "./scope";
+import { otherPropertyReferences, propertyScopeConflict, type PropertyScope } from "./scope";
 import { segmentScopeConflict } from "./segments";
 import { quantityConflict } from "./conflicts";
 import { restrictionContinuations } from "./completeness";
@@ -70,6 +70,8 @@ export function verifyActor(actor: string | null, fragments: string[], sectionCo
 
 export function verifyStage1(input: VerifyInput): Stage1Result {
   const { question, context, nameMasks, propertyScope, selectedProperty } = input;
+  // Strict property scope (selected property only): text or a quotation that refers to ANY other property, in any position (exception, parenthetical, cell), is rejected.
+  const foreign = (texts: readonly string[]) => !!selectedProperty && !!propertyScope && texts.some((t) => otherPropertyReferences(t, propertyScope, selectedProperty).length > 0);
   const dropped: Dropped[] = [];
   const failedClaims: FailedClaim[] = [];
   const lineCache = new Map<string, NormLine[]>();
@@ -156,6 +158,9 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
     if (section && propertyScope && propertyScopeConflict(question, c.text, c.quote_fragments, propertyScope, selectedProperty)) failed.push("d6:property_scope");
     // D6b: a value that, in the cited line, belongs only to other properties (exception clauses, per-group values, "does not offer"). Only with a selected property.
     if (section && propertyScope && selectedProperty && segmentScopeConflict({ claimText: c.text, fragments: c.quote_fragments, contentMd: section.content_md, selected: selectedProperty, scope: propertyScope })) failed.push("d6:segment_scope");
+    // A template claim displays the source card (title and body, extracted from the stored section, never model text): the card is checked like a quotation.
+    const card = section && isTemplate && c.template_id ? extractTemplateCard(section.content_md, c.template_id) : null;
+    if (section && foreign([c.text, ...c.quote_fragments, ...(card ? [card.title, card.text] : [])])) failed.push("d6:other_property");
     seenText.add(dupKey); seenId.add(c.id);
 
     if (failed.length || !section) {
@@ -183,6 +188,7 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
     for (const s of r.sources) {
       const section = context.get(s.handle);
       if (!section) { dropped.push({ item: "relationship_source", id: `${id}:${s.handle}`, failed: ["d1"] }); continue; }
+      if (foreign(s.quote_fragments)) { dropped.push({ item: "relationship_source", id: `${id}:${s.handle}`, failed: ["d6:other_property"] }); continue; }
       const q = verifyQuote(s.quote_fragments, linesOf(section));
       if (!q.ok) {
         // The model's own quote for this source failed. If a claim of the SAME ask from the SAME section survived stage 1, that claim's quote
@@ -216,6 +222,7 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
         const sec = context.get(s.handle);
         if (!sec || s.quote_fragments.length >= MAX_FRAGMENTS_ENRICH) continue;
         for (const extra of restrictionContinuations(sec, s.quote_fragments)) {
+          if (foreign([extra])) continue;                     // an appended continuation is quotation text too
           const next = [...s.quote_fragments, extra];
           if (verifyQuote(next, linesOf(sec)).ok) s.quote_fragments = next;
         }
@@ -247,6 +254,7 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
       const section = n.handle !== null ? context.get(n.handle) : undefined;
       if (!section) dropped.push({ item: "not_covered_quote", id, failed: ["d1"] });
       else if (n.quote_fragments === null) dropped.push({ item: "not_covered_quote", id, failed: ["d2:fragment_count"] });
+      else if (foreign(n.quote_fragments)) dropped.push({ item: "not_covered_quote", id, failed: ["d6:other_property"] });   // the absence is then stated without a quotation
       else {
         const q = verifyQuote(n.quote_fragments, linesOf(section));
         if (q.ok) cited = { section, fragments: n.quote_fragments.map((f) => f.trim()) };

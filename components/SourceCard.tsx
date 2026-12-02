@@ -83,7 +83,7 @@ export default function SourceCard({ id, sectionId, sectionKey, fragments, openS
 
       {info?.scope?.expansion === "disabled" && (
         <p data-testid="source-scope-notice" className="mt-2 rounded border border-[var(--stone)] bg-[#FAF8F0] px-2 py-1.5 text-xs text-slate-700">
-          This section also contains information for other properties, so its full text is not shown for this property. The verified quotation above is exactly what the SOP says.
+          This section also contains information for other properties, so its full text is not shown for this property. A quotation is displayed only if it passed the check that excludes other properties&apos; names and details.
         </p>
       )}
       {info && info.scope?.expansion !== "disabled" && (

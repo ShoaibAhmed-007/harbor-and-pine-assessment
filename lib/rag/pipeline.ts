@@ -8,7 +8,7 @@ import { applyEntailment, buildEntailmentInput, relationshipId, validateEntailme
 import type { EntailmentVerdict } from "./schema";
 import { ENTAILMENT_TIMEOUT_MS, callEntailment, type VerifierModel } from "./verifier";
 import { REWRITE_TIMEOUT_MS, rewriteQuery, type HistoryMessage } from "./rewrite";
-import { REGENERATION_MIN_REMAINING_MS, asksThatLostAllClaims, buildFeedback, regenerationTrigger, relevantFailures } from "./regenerate";
+import { REGENERATION_MIN_REMAINING_MS, asksThatLostAllClaims, buildFeedback, regenerationTrigger, relevantFailures, scopeFeedback } from "./regenerate";
 import { settledAsks, tier2Trigger, type Tier2Reason } from "./tier2";
 import { conflictFeedback, findConflictCandidates } from "./conflicts";
 import { findOmissionCandidates, omissionFeedback } from "./completeness";
@@ -47,7 +47,7 @@ export interface VerificationReasonRow {
 }
 export type ErrorStage = "embedding" | "retrieval" | "generation" | "verification" | "entailment" | "deadline";
 export type PipelineOutcome =
-  | { kind: "answer"; answer: VerifiedAnswer; context: Map<string, ContextSection>; llmCalls: LlmCallLog[]; lowConfidence: boolean; dropped: Dropped[];
+  | { kind: "answer"; answer: VerifiedAnswer; context: Map<string, ContextSection>; llmCalls: LlmCallLog[]; lowConfidence: boolean; dropped: Dropped[]; scope?: { propertyScope: PropertyScope; selectedProperty: string } | null;
       verificationReasons: VerificationReasonRow[] }
   | { kind: "error"; stage: ErrorStage; code: string; llmCalls: LlmCallLog[] };
 
@@ -248,14 +248,16 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       // --- regeneration (A8): once, only when a failed claim is an authority claim or contains a number, or an ask lost all its claims ---
       const conflicts = findConflictCandidates(first.attempt.verified.answer, handleMap, 4, propertyScope);
       const omissions = findOmissionCandidates(first.attempt.verified.answer, handleMap);
-      const trigger = regenerationTrigger(first.attempt.failedClaims, first.attempt.verified.answer, first.attempt.stage1.asksWithSubmittedClaims, conflicts, omissions);
+      // A scope rejection (claim, relationship source or not-covered quotation naming another property) uses the same single regeneration; the retry is verified by the same strict checks.
+      const scopeRejected = !!selectedProperty && first.attempt.stage1.dropped.some((d) => d.failed.some((f) => f.startsWith("d6:other_property")));
+      const trigger = regenerationTrigger(first.attempt.failedClaims, first.attempt.verified.answer, first.attempt.stage1.asksWithSubmittedClaims, conflicts, omissions, scopeRejected);
       if (trigger.regenerate) {
         let regeneration: Record<string, unknown>;
         if (remaining() < REGENERATION_MIN_REMAINING_MS) {
           regeneration = { triggered: true, reasons: trigger.reasons, outcome: "skipped_deadline" };
         } else {
           const lost = asksThatLostAllClaims(first.attempt.verified.answer, first.attempt.stage1.asksWithSubmittedClaims);
-          const feedback = buildFeedback(relevantFailures(first.attempt.failedClaims, first.attempt.verified.answer), lost, [...conflictFeedback(conflicts), ...omissionFeedback(omissions)]);
+          const feedback = buildFeedback(relevantFailures(first.attempt.failedClaims, first.attempt.verified.answer), lost, [...conflictFeedback(conflicts), ...omissionFeedback(omissions), ...(scopeRejected && scopedProperty ? [scopeFeedback(scopedProperty.name)] : [])]);
           const second = await runAttempt(2, feedback);
           // A regeneration triggered ONLY by a probe (possible conflict / possible omission) must not make the answer worse. It replaces the first
           // attempt only when it settles at least as many asks AND does what the probe asked: reports more conflict/ambiguity relationships, or
@@ -303,7 +305,8 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       for (const row of llmCalls) if (row.purpose === "answer" && row.tier === 1) row.retrieval = { ...row.retrieval, tier2_reason: reason, tier2 };
     }
 
-    return { kind: "answer", answer: chosen.verified.answer, context: chosenContext, llmCalls, lowConfidence: false, dropped: chosen.verified.dropped, verificationReasons: reasons };
+    return { kind: "answer", answer: chosen.verified.answer, context: chosenContext, llmCalls, lowConfidence: false, dropped: chosen.verified.dropped, verificationReasons: reasons,
+      scope: selectedProperty && propertyScope ? { propertyScope, selectedProperty } : null };
   } catch (e) {
     return e instanceof StageError ? fail(e.stage, e.code) : fail("retrieval", "unexpected");
   }

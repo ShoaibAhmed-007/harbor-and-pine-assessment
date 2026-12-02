@@ -146,7 +146,7 @@ describe("Task 3: D6 is value-aware for the three written patterns in the SOPs",
     expect(drops(BT, "SOP02#4.1", "Bag drop is free any time after 11:00 AM.", BAGDROP)).toBe(true);
     for (const sel of [HL, OSC, RA, RB]) expect(drops(sel, "SOP02#4.1", "Bag drop is free any time after 11:00 AM.", BAGDROP)).toBe(false);
   });
-  it("does not drop valid global claims: other lines of the same sections, and claims that state both values, pass", () => {
+  it("the D6/D6b functions do not drop valid global claims: other lines of the same sections, and claims that state both values (the strict other-property rule at stage 1 rejects those; see property-strict.test.ts)", () => {
     const checkout = "- Check-out: **11:00 AM** (all properties)";
     for (const sel of [HL, BT, RA]) {
       expect(drops(sel, "SOP02#2", "Check-out is 11:00 AM at all properties.", checkout)).toBe(false);
@@ -157,13 +157,14 @@ describe("Task 3: D6 is value-aware for the three written patterns in the SOPs",
     expect(segmentScopeConflict({ claimText: "Check-in is 4:00 PM, or 3:00 PM at Bellview Tower 1207.", fragments: [CHECKIN], contentMd: md("SOP02#2"), selected: HL, scope })).toBe(false);
   });
   it("is wired into stage 1: the Bellview value is dropped with d6:segment_scope for Harbor Loft, kept for Bellview; All properties is untouched", () => {
-    const out = (text: string) => ({ ...emptyOutput(), asks: [ask("a1", "where is the shut-off valve")], claims: [claim({ id: "c1", handle: "S1", text, quote_fragments: [FLOOD] })] });
-    const run = (selected: string | null, text: string) => verifyStage1({ question: "Where is the shut-off valve?", context: ctx("SOP10#5"), nameMasks, propertyScope: scope, selectedProperty: selected, output: out(text) });
+    const out = (text: string, frag = FLOOD) => ({ ...emptyOutput(), asks: [ask("a1", "where is the shut-off valve")], claims: [claim({ id: "c1", handle: "S1", text, quote_fragments: [frag] })] });
+    const run = (selected: string | null, text: string, frag?: string) => verifyStage1({ question: "Where is the shut-off valve?", context: ctx("SOP10#5"), nameMasks, propertyScope: scope, selectedProperty: selected, output: out(text, frag) });
     const laundry = "The shut-off valve is in the laundry closet.";
     const hl = run(HL, laundry);
     expect(hl.claims).toHaveLength(0); expect(hl.dropped.flatMap((d) => d.failed)).toContain("d6:segment_scope");
     expect(run(BT, laundry).claims).toHaveLength(1);
-    expect(run(HL, "The shut-off valve is under the kitchen sink.").claims).toHaveLength(1);
+    expect(run(HL, "The shut-off valve is under the kitchen sink.").claims).toHaveLength(0);                       // the whole sentence names Bellview: rejected by the strict rule (see property-strict.test.ts)
+    expect(run(HL, "The shut-off valve is under the kitchen sink.", "under the kitchen sink").claims).toHaveLength(1);   // a narrow quote with only the applicable span passes
     expect(run(null, laundry).claims).toHaveLength(1);
   });
   it("DOCUMENTED LIMITATION: SOP04#4 provider rows are implicitly not for Bellview (building-provided internet); no written pattern establishes it, so it is not enforced", () => {

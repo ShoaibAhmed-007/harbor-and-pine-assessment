@@ -14,7 +14,7 @@ export async function askPersisted(o: { admin: SupabaseClient; userId: string; q
   const outcome = await runPipelineWithDeadline({ question: o.question }, o.deps);
   const base = { user_id: o.userId, session_id: turn.sessionId, user_message_id: turn.userMessageId };
   const messageId = await finishTurn(o.admin, outcome.kind === "answer"
-    ? { ...base, status: outcome.answer.status, content: renderPlainText(outcome.answer, outcome.context, { lowConfidence: outcome.lowConfidence }), answer: toClientAnswer(outcome.answer),
+    ? { ...base, status: outcome.answer.status, content: renderPlainText(outcome.answer, outcome.context, { lowConfidence: outcome.lowConfidence, propertyScope: outcome.scope?.propertyScope, selectedProperty: outcome.scope?.selectedProperty }), answer: toClientAnswer(outcome.answer),
         citations: buildCitations(outcome.answer), llm_calls: outcome.llmCalls, verification_reasons: outcome.verificationReasons }
     : { ...base, status: "error", content: GENERIC_ERROR, answer: null, citations: [], llm_calls: outcome.llmCalls });
   return { outcome, sessionId: turn.sessionId, messageId };
