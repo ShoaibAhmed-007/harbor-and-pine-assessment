@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-// Header: title, mobile drawer button, an Admin link for admins only (SPEC A11; the server still enforces access), user menu with sign-out.
+// Header: title (mobile), drawer button, an Admin link for admins only (SPEC A11; the server still enforces access), user menu with sign-out.
 export default function Header({ email, onSignOut, onMenu, menuOpen, isAdmin = false }: { email: string; onSignOut: () => void; onMenu: () => void; menuOpen: boolean; isAdmin?: boolean }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -15,22 +15,24 @@ export default function Header({ email, onSignOut, onMenu, menuOpen, isAdmin = f
     return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
   }, [open]);
   return (
-    <header className="flex items-center gap-2 border-b border-slate-200 bg-[var(--navy)] px-3 py-2 text-white">
+    <header className="relative flex items-center gap-2 border-b border-[var(--line-dark)] px-3 py-2.5 text-[var(--on-dark)] md:px-6">
       <button type="button" onClick={onMenu} aria-label="Open conversations" aria-expanded={menuOpen} aria-controls="sidebar"
-        className="min-h-10 min-w-10 rounded p-2 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white md:hidden"><span aria-hidden="true">☰</span></button>
-      <h1 className="flex-1 truncate text-base font-semibold">Harbor &amp; Pine Ops Assistant</h1>
+        className="flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--line-dark)] bg-[var(--rf-2)] p-2 transition-colors hover:bg-[var(--rf-3)] md:hidden"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
+      <h1 className="flex-1 truncate font-serif text-lg text-[var(--on-dark)] md:sr-only"><span className="sr-only">Harbor &amp; Pine Ops Assistant</span><span aria-hidden="true">Harbor &amp; Pine</span></h1>
+      <span className="hidden flex-1 md:block" aria-hidden="true" />
       {isAdmin && (
-        <Link href="/admin" className="min-h-10 rounded px-3 py-2 text-sm font-medium hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">Admin</Link>
+        <Link href="/admin" className="min-h-10 rounded-lg border border-[var(--line-dark)] px-3.5 py-2 text-sm font-medium text-[var(--on-dark)] transition-colors hover:bg-[var(--rf-2)]">Admin</Link>
       )}
       <div ref={wrap} className="relative">
         <button type="button" aria-label={`Account menu for ${email || "your account"}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-          className="min-h-10 rounded px-3 py-1 text-sm hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">
-          <span className="inline-block max-w-[10rem] truncate align-middle max-sm:hidden">{email || "Account"}</span><span className="sm:hidden">Account</span> <span aria-hidden="true">▾</span>
+          className="flex min-h-10 items-center gap-2 rounded-lg border border-[var(--line-dark)] py-1 pl-1.5 pr-3 text-sm text-[var(--on-dark)] transition-colors hover:bg-[var(--rf-2)]">
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--sage-l)] text-sm font-semibold text-[var(--rf-1)]">{(email || "?").charAt(0).toUpperCase()}</span>
+          <span className="inline-block max-w-[10rem] truncate max-sm:hidden">{email || "Account"}</span><span className="sm:hidden">Account</span> <span aria-hidden="true" className="text-xs opacity-70">▾</span>
         </button>
         {open && (
-          <div role="group" aria-label="Account" className="absolute right-0 z-30 mt-1 w-56 rounded border border-slate-300 bg-white p-2 text-sm text-slate-900 shadow-lg">
-            <p className="truncate px-2 py-1 text-xs text-slate-600">Signed in as {email}</p>
-            <button type="button" onClick={onSignOut} className="mt-1 w-full rounded px-2 py-1 text-left font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-[var(--navy)]">Sign out</button>
+          <div role="group" aria-label="Account" className="hp-rise absolute right-0 z-30 mt-2 w-60 rounded-lg border border-[var(--stone)] bg-[var(--parch)] p-2 text-sm text-[var(--ink-g)] shadow-[0_20px_44px_-18px_rgba(0,0,0,0.7)]">
+            <p className="truncate px-2 py-1 text-xs text-[#4d5c4b]">Signed in as {email}</p>
+            <button type="button" onClick={onSignOut} className="mt-1 w-full rounded-md px-2 py-2 text-left font-medium hover:bg-[var(--parch-2)]">Sign out</button>
           </div>
         )}
       </div>

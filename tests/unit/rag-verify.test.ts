@@ -75,9 +75,13 @@ describe("incorrect quotations", () => {
       expect(run1([f]).answer.claims, f).toHaveLength(0);
     }
   });
-  it("drops a table row quoted without its header, and a partial row", () => {
-    expect(failedOf(run1([row]).dropped, "c1")).toContain("d2:table_header_missing");
+  it("completes a complete table row quoted without its header from the source; a partial row is still dropped", () => {
+    // Functional fix: the header row is copied from the stored section (server-generated), the quote stays verbatim and line-bounded.
+    const r = run1([row]);
+    expect(r.answer.claims).toHaveLength(1);
+    expect(r.answer.claims[0].quote_fragments).toEqual(["| Option | New check-out | Fee | Conditions |", row]);   // the verbatim source header line
     expect(failedOf(run1([header, "Late check-out | 1:30 PM | $40"]).dropped, "c1")).toContain("d2:table_row_incomplete");
+    expect(failedOf(run1(["Late check-out | 1:30 PM | $40"]).dropped, "c1")).toContain("d2:table_row_incomplete");   // a partial row is never completed
   });
   it("drops a stitched fragment taking the Fee header and another row's value", () => {
     expect(run1([header, "Late check-out | 3:00 PM | $40"]).answer.claims).toHaveLength(0);
@@ -316,10 +320,14 @@ describe("not_covered items", () => {
     expect(r.answer.status).toBe("not_covered");
   });
   it("downgrades to 'absent' without a quote when the quote does not verify (A8)", () => {
-    for (const frags of [[evRow], ["Not covered by this SOP"], ["EV charging is available on level 2"], null]) {
+    for (const frags of [["Not covered by this SOP"], ["EV charging is available on level 2"], null]) {
       const r = mk([nc({ quote_fragments: frags })]);
       expect(r.answer.not_covered).toEqual([{ ask_id: "a1", reason: "absent", handle: null, section_id: null, section_key: null, quote_fragments: null }]);
     }
+  });
+  it("keeps the sop_says_not_covered pointer when the model quotes the complete row without the header (header completed from the source)", () => {
+    const r = mk([nc({ quote_fragments: [evRow] })]);
+    expect(r.answer.not_covered).toEqual([{ ask_id: "a1", reason: "sop_says_not_covered", handle: "S1", section_id: "id-SOP03#4", section_key: "SOP03#4", quote_fragments: ["| Problem | What to do |", evRow] }]);
   });
   it("downgrades excluded_resource with a fabricated handle", () => {
     const r = mk([nc({ reason: "excluded_resource", handle: "S9", quote_fragments: [evHeader, evRow] })]);

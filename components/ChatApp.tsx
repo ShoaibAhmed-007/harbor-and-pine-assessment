@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
 import Composer from "./Composer";
+import Canopy from "./Canopy";
 import EmptyState from "./EmptyState";
 import ProgressSteps from "./ProgressSteps";
 import ErrorNotice from "./ErrorNotice";
@@ -55,7 +56,11 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
     return () => { cancelled = true; };
   }, [fail]);
 
-  useEffect(() => { endRef.current?.scrollIntoView?.({ block: "end" }); }, [messages, pending, notice]);
+  useEffect(() => {
+    // An empty conversation shows the empty state from its top; only real content scrolls to the end.
+    if (messages.length === 0 && !pending && !notice) { endRef.current?.closest("main")?.scrollTo?.({ top: 0 }); return; }
+    endRef.current?.scrollIntoView?.({ block: "end" });
+  }, [messages, pending, notice]);
   useEffect(() => {
     const onResize = () => { if (window.innerWidth >= 768) setDrawerOpen(false); };
     window.addEventListener("resize", onResize);
@@ -122,21 +127,24 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
   };
 
   const lastIndex = messages.length - 1;
+  const empty = messages.length === 0 && !pending && !loadingSession;
   return (
     <SourcesProvider>
-      <div className="flex h-dvh flex-col">
-        <a href="#composer" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:p-2">Skip to the question box</a>
+      <div className="hp-shell flex h-dvh flex-col">
+        <a href="#composer" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-md focus:bg-[var(--parch)] focus:px-4 focus:py-2 focus:text-[var(--ink-g)] focus:shadow">Skip to the question box</a>
         <div className="flex min-h-0 flex-1">
           <Sidebar sessions={sessions} activeId={activeId} busy={pending} error={sidebarError} drawerOpen={drawerOpen} onClose={() => setDrawerOpen(false)}
             onNew={newConversation} onSelect={(id) => void loadSession(id)} onRename={rename} onDelete={del} />
           <div className="flex min-w-0 flex-1 flex-col" inert={drawerOpen}>
             <Header email={email} isAdmin={isAdmin} onSignOut={() => void signOut()} onMenu={() => setDrawerOpen(true)} menuOpen={drawerOpen} />
-            <main className="min-h-0 flex-1 overflow-y-auto bg-slate-50" aria-label="Conversation" aria-busy={pending || loadingSession}>
-              <div className="mx-auto max-w-3xl space-y-4 p-3 sm:p-4">
-                {loadingSession && <p role="status" className="text-sm text-slate-700">Loading conversation…</p>}
+            <div className="relative flex min-h-0 flex-1 flex-col">
+            {empty && <div aria-hidden="true" className="hp-fade-bottom pointer-events-none absolute inset-x-0 top-0 h-[68%]"><Canopy /></div>}
+            <main className="relative min-h-0 flex-1 overflow-y-auto px-3 md:px-6" aria-label="Conversation" aria-busy={pending || loadingSession}>
+              <div className="mx-auto max-w-3xl space-y-5 py-5 sm:py-7">
+                {loadingSession && <p role="status" className="hp-rise rounded-lg border border-[var(--line-dark)] bg-[var(--rf-2)] px-5 py-3.5 text-sm text-[var(--on-dark-mid)]">Loading conversation…</p>}
                 {!loadingSession && messages.length === 0 && !pending && <EmptyState onPick={(q) => void send(q)} disabled={pending} />}
                 {messages.map((m, i) => m.role === "user" ? (
-                  <div key={m.id} className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-[var(--navy)] px-3 py-2 text-sm text-white">{m.content}</p></div>
+                  <div key={m.id} className="hp-rise flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-xl rounded-br-sm border border-[var(--line-dark)] bg-[var(--rf-3)] px-4 py-3 text-[15px] leading-relaxed text-[var(--on-dark)]">{m.content}</p></div>
                 ) : m.status === "error" || !isUiAnswer(m.answer) ? (
                   <ErrorNotice key={m.id} message={GENERIC_ERROR} onRetry={i === lastIndex && !pending ? retryLast : undefined} />
                 ) : (
@@ -147,6 +155,7 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
                 <div ref={endRef} />
               </div>
             </main>
+            </div>
             <Composer pending={pending} onSend={(q) => void send(q)} />
           </div>
         </div>

@@ -15,7 +15,9 @@ const ABSENCE_REASONS = new Set(["sop_says_not_covered", "excluded_resource"]);
 // some and none survived. An ask under a verified statement of absence is not counted: the server drops its claims on purpose.
 export function asksThatLostAllClaims(answer: VerifiedAnswer, asksWithSubmittedClaims: ReadonlySet<string>): string[] {
   const absent = new Set(answer.not_covered.filter((n) => ABSENCE_REASONS.has(n.reason)).map((n) => n.ask_id));
-  return answer.asks.map((a) => a.id).filter((id) => asksWithSubmittedClaims.has(id) && !absent.has(id) && !answer.claims.some((c) => c.ask_id === id));
+  // an ask answered by a reported conflict is not "lost": its claims are shown inside the conflict (restating claims are superseded)
+  return answer.asks.map((a) => a.id).filter((id) => asksWithSubmittedClaims.has(id) && !absent.has(id) && !answer.claims.some((c) => c.ask_id === id)
+    && !answer.relationships.some((r) => r.ask_id === id));
 }
 
 export const containsNumber = (text: string) => extractQuantities(normalizeText(text)).length > 0;
@@ -28,21 +30,23 @@ export function relevantFailures(failed: FailedClaim[], answer: VerifiedAnswer):
 }
 
 // `failed` holds every submitted claim that failed stage 1 or stage 2.
-export function regenerationTrigger(allFailed: FailedClaim[], answer: VerifiedAnswer, asksWithSubmittedClaims: ReadonlySet<string>):
+export function regenerationTrigger(allFailed: FailedClaim[], answer: VerifiedAnswer, asksWithSubmittedClaims: ReadonlySet<string>, conflicts: readonly unknown[] = [], omissions: readonly unknown[] = []):
   { regenerate: boolean; reasons: string[] } {
   const failed = relevantFailures(allFailed, answer);
   const reasons: string[] = [];
   if (failed.some((f) => f.kind === "authority")) reasons.push("authority_claim_failed");
   if (failed.some((f) => containsNumber(f.text))) reasons.push("claim_with_number_failed");
   if (asksThatLostAllClaims(answer, asksWithSubmittedClaims).length) reasons.push("ask_lost_all_claims");
+  if (omissions.length) reasons.push("possible_omission");   // lib/rag/completeness.ts: a quoted line/table row has a neighbour the ask may need
+  if (conflicts.length) reasons.push("possible_conflict");   // lib/rag/conflicts.ts: another retrieved section names a different actor for the same decision
   return { regenerate: reasons.length > 0, reasons };
 }
 
 const MAX_LINE = 240;
 // Failed claim ids and reasons. Reasons are check codes, or the verifier's internal reason for a stage 2 failure; the block goes to the
 // answering model only (as data) and is never shown to anyone.
-export function buildFeedback(failed: FailedClaim[], lostAsks: string[]): string {
+export function buildFeedback(failed: FailedClaim[], lostAsks: string[], extraLines: string[] = []): string {
   const lines = failed.map((f) => `claim ${f.id}: ${f.codes.join(", ")}${f.reason ? ` - ${f.reason}` : ""}`.replace(/\s+/g, " ").slice(0, MAX_LINE));
   if (lostAsks.length) lines.push(`asks left without any verified claim: ${lostAsks.join(", ")}`);
-  return lines.join("\n");
+  return [...lines, ...extraLines].join("\n");
 }

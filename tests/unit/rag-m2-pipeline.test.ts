@@ -145,7 +145,7 @@ describe("relationships (type_ok)", () => {
     const verifier = scriptedVerifier();
     const o = answerOf(await run(seqModel(out({ claims: [{ ...gel, handle: "S1" }], relationships: [rel("contradiction")] })), verifier, { keys }));
     expect(verifier.call).toHaveBeenCalledTimes(1);
-    expect(o.answer.claims).toHaveLength(1);
+    expect(o.answer.claims).toHaveLength(0);          // the claim only restates a side of the reported conflict, which is shown once in the relationship
     expect(o.answer.relationships).toHaveLength(1);
   });
 });
@@ -231,14 +231,14 @@ describe("regeneration (A8: once, with a feedback block)", () => {
     const model = seqModel(out({ claims: [va, gel] }), out({ claims: [va, gel] }));
     const o = answerOf(await run(model, scriptedVerifier((i, n) => (n === 0 ? verdicts({ c3: "unsupported" })(i) : approveAll(i)))));
     expect(model.generate).toHaveBeenCalledTimes(2);
-    expect(rowsOf(o, "answer")[0].retrieval).toMatchObject({ regeneration: { reasons: ["authority_claim_failed"] } });
+    expect(rowsOf(o, "answer")[0].retrieval).toMatchObject({ regeneration: { reasons: expect.arrayContaining(["authority_claim_failed"]) } });
     expect(o.answer.claims.map((c) => c.id)).toEqual(["c2", "c3"]);
   });
   it("triggers on a failed claim that contains a number even though the ask is still covered", async () => {
     const model = seqModel(out({ claims: [door, va] }), out({ claims: [door, va] }));
     const o = answerOf(await run(model, scriptedVerifier((i, n) => (n === 0 ? verdicts({ c1: "partial" })(i) : approveAll(i)))));
     expect(model.generate).toHaveBeenCalledTimes(2);
-    expect(rowsOf(o, "answer")[0].retrieval).toMatchObject({ regeneration: { reasons: ["claim_with_number_failed"] } });
+    expect(rowsOf(o, "answer")[0].retrieval).toMatchObject({ regeneration: { reasons: expect.arrayContaining(["claim_with_number_failed"]) } });
   });
   it("does NOT regenerate when the only failures are non-authority, number-free claims and every ask is covered", async () => {
     const model = seqModel(out({ claims: [door, va] }));

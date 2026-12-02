@@ -17,11 +17,11 @@ export default function ErrorNotice({ message, onRetry, retryAfter, retryLabel =
   }, [retryAfter]);
   const waiting = left > 0;
   return (
-    <div role="alert" className="rounded border-l-4 border-red-700 bg-red-50 p-3 text-sm text-red-950" data-testid="error-notice">
+    <div role="alert" className="hp-rise rounded-lg border border-[#C97B63]/50 border-l-4 border-l-[#C97B63] bg-[#2B1D18] px-5 py-4 text-sm text-[#F6E3DA]" data-testid="error-notice">
       <p className="font-medium">{retryAfter ? rateLimitMessage(left || 0).replace(" Try again in 0 seconds.", " You can try again now.") : message}</p>
       {onRetry && (
         <button type="button" onClick={onRetry} disabled={waiting}
-          className="mt-2 min-h-9 rounded border border-red-800 bg-white px-3 py-1 text-xs font-semibold text-red-900 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2">
+          className="mt-3 min-h-9 rounded-md border border-[#E3B9A8] px-4 py-1 text-xs font-semibold text-[#F6E3DA] transition-colors hover:bg-[#3A2720] disabled:cursor-not-allowed disabled:border-[#E3B9A8]/40 disabled:text-[#E3C7BA]">
           {waiting ? `${retryLabel} (${left}s)` : retryLabel}
         </button>
       )}

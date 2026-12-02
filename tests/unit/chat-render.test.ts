@@ -50,7 +50,9 @@ describe("renderPlainText: only verified content and fixed strings", () => {
       question: "Who is allowed to cancel a guest's booking?", context, nameMasks });
     const text = renderPlainText(v.answer, context);
     expect(text).toContain(BANNERS.contradiction);
-    expect(text).toContain("the Guest Experience Lead decides whether to cancel the booking [SOP 05 · §3]");
+    expect(text).toContain("the Guest Experience Lead decides whether to cancel the booking");
+    expect(text).toContain("The VA never cancels on their own");           // the restriction stated right after the quoted sentence is shown with that side
+    expect(text).toMatch(/The VA never cancels on their own\.? \[SOP 05 · §3\]/);
     expect(text).toContain("only the Operations Manager can cancel [SOP 07 · §3]");
     expect(text).toContain(`Recommended: escalate to the SOP owners (${[...new Set([owner("SOP05"), owner("SOP07")])].join(", ")}) before acting.`);
   });

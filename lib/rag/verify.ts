@@ -1,6 +1,10 @@
 import type { ContextSection } from "./types";
 import { normalizeLines, normalizeText, type NormLine } from "./normalize";
 import { fragmentLimits, verifyQuote, type QuoteFailure } from "./quotes";
+import { completeTableHeaders } from "./tables";
+import { propertyScopeConflict, type PropertyScope } from "./scope";
+import { quantityConflict } from "./conflicts";
+import { restrictionContinuations } from "./completeness";
 import { verifyQuantities } from "./numbers";
 import { extractTemplateCard } from "./templates";
 import { recommendation } from "./strings";
@@ -16,6 +20,7 @@ import type {
 // Nothing that fails a check is displayed. Dropped items are returned for logging (the verifier metric).
 
 export const MAX_SPAN_CHARS = 160;
+const MAX_FRAGMENTS_ENRICH = 4;
 export const MAX_CLAIM_CHARS = 400;
 const HANDLE_IN_TEXT = /\bS\d+\b/;
 const ACTOR_FINAL_WORDS = new Set(["lead", "manager", "coordinator", "supervisor", "owner", "va"]);
@@ -31,6 +36,7 @@ export interface VerifyInput {
   question: string;                      // the employee's raw message (never the rewritten query)
   context: Map<string, ContextSection>;  // handle map actually sent to the model for this attempt (D1)
   nameMasks: string[];                   // D3 (a); see buildNameMasks
+  propertyScope?: PropertyScope;         // D6: the corpus's property names; absent = no property-scope check
 }
 export interface VerifyResult { answer: VerifiedAnswer; dropped: Dropped[]; askFallback: boolean }
 
@@ -61,12 +67,23 @@ export function verifyActor(actor: string | null, fragments: string[], sectionCo
 }
 
 export function verifyStage1(input: VerifyInput): Stage1Result {
-  const { output, question, context, nameMasks } = input;
+  const { question, context, nameMasks, propertyScope } = input;
   const dropped: Dropped[] = [];
   const failedClaims: FailedClaim[] = [];
   const lineCache = new Map<string, NormLine[]>();
   const linesOf = (s: ContextSection) => lineCache.get(s.section_id) ?? (lineCache.set(s.section_id, normalizeLines(s.content_md)).get(s.section_id)!);
   const quoteCodes = (fs: QuoteFailure[]) => fs.map((f) => `d2:${f.code}`);
+  // Table evidence: a complete data row quoted without its table's header row gets the header copied from the source (lib/rag/tables.ts).
+  const complete = (handle: string | null, fragments: string[]): string[] => {
+    const section = handle === null ? undefined : context.get(handle);
+    return section ? completeTableHeaders(fragments, linesOf(section)) : fragments;
+  };
+  const output: ModelOutput = {
+    ...input.output,
+    claims: input.output.claims.map((c) => ({ ...c, quote_fragments: complete(c.handle, c.quote_fragments) })),
+    relationships: input.output.relationships.map((r) => ({ ...r, sources: r.sources.map((s) => ({ ...s, quote_fragments: complete(s.handle, s.quote_fragments) })) })),
+    not_covered: input.output.not_covered.map((n) => ({ ...n, quote_fragments: n.quote_fragments === null ? null : complete(n.handle, n.quote_fragments) })),
+  };
 
   // --- asks: question spans must be verbatim spans of the employee's own message (1.1-C2) ---
   const normQuestion = normalizeText(question);
@@ -132,6 +149,9 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
         if (!d4) failed.push("d4");
       }
     }
+    // D6: property scope. A claim whose text or quote names only properties other than the one(s) the employee asked about is a rule for the
+    // wrong property and is dropped (a claim that names the asked property, or no property, is unaffected; so is a question naming none).
+    if (section && propertyScope && propertyScopeConflict(question, c.text, c.quote_fragments, propertyScope)) failed.push("d6:property_scope");
     seenText.add(dupKey); seenId.add(c.id);
 
     if (failed.length || !section) {
@@ -160,7 +180,15 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
       const section = context.get(s.handle);
       if (!section) { dropped.push({ item: "relationship_source", id: `${id}:${s.handle}`, failed: ["d1"] }); continue; }
       const q = verifyQuote(s.quote_fragments, linesOf(section));
-      if (!q.ok) { dropped.push({ item: "relationship_source", id: `${id}:${s.handle}`, failed: quoteCodes(q.failures) }); continue; }
+      if (!q.ok) {
+        // The model's own quote for this source failed. If a claim of the SAME ask from the SAME section survived stage 1, that claim's quote
+        // is already verified source text, so it stands in as this source's evidence (the section is still cited, nothing is invented).
+        // Otherwise the source is dropped as before.
+        const alt = claims.find((c) => c.ask_id === askId && c.section_id === section.section_id);
+        dropped.push({ item: "relationship_source", id: `${id}:${s.handle}`, failed: [...quoteCodes(q.failures), ...(alt ? ["salvaged_from_claim"] : [])] });
+        if (alt) sources.push({ handle: s.handle, section_id: section.section_id, section_key: section.section_key, quote_fragments: [...alt.quote_fragments] });
+        continue;
+      }
       sources.push({ handle: s.handle, section_id: section.section_id, section_key: section.section_key,
         quote_fragments: s.quote_fragments.map((f) => f.trim()) });
     }
@@ -168,13 +196,34 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
       dropped.push({ item: "relationship", id, failed: ["fewer_than_two_sections"] });
       return;
     }
-    const key = `${askId}|${r.type}|${[...new Set(sources.map((s) => s.section_id))].sort().join(",")}`;
+    // Type guard: "complementary" means the sources can all be true together AND say so. Two sources that give different values of the same
+    // dimension for the same event, with nothing in either quote that explains the difference (a stage, a case, a property), are an
+    // unresolved ambiguity: it is shown as one, with the escalation recommendation, never as complementary (lib/rag/conflicts.ts quantityConflict).
+    let type = r.type;
+    if (type === "complementary") {
+      const flat = sources.map((s) => ({ id: s.section_id, text: s.quote_fragments.join(" ") }));
+      const clash = flat.some((a, i) => flat.slice(i + 1).some((b) => a.id !== b.id && quantityConflict(a.text, b.text, propertyScope)));
+      if (clash) { type = "ambiguity"; dropped.push({ item: "relationship", id, failed: ["retyped_complementary_to_ambiguity"] }); }
+    }
+    // A side of a conflict is shown with the restriction the same line states right after it (verbatim, appended in line order, only if it still
+    // verifies as a quote): "... decides whether to cancel the booking. The VA never cancels on their own."
+    if (type !== "complementary") {
+      for (const s of sources) {
+        const sec = context.get(s.handle);
+        if (!sec || s.quote_fragments.length >= MAX_FRAGMENTS_ENRICH) continue;
+        for (const extra of restrictionContinuations(sec, s.quote_fragments)) {
+          const next = [...s.quote_fragments, extra];
+          if (verifyQuote(next, linesOf(sec)).ok) s.quote_fragments = next;
+        }
+      }
+    }
+    const key = `${askId}|${type}|${[...new Set(sources.map((s) => s.section_id))].sort().join(",")}`;
     if (seenRel.has(key)) { dropped.push({ item: "relationship", id, failed: ["duplicate_relationship"] }); return; }
     seenRel.add(key);
     const owners = [...new Set(sources.map((s) => context.get(s.handle)!.doc_owner?.trim() ?? "").filter(Boolean))];
     relationships.push({
-      ask_id: askId, type: r.type, sources, owners,
-      recommendation: r.type === "complementary" ? null : recommendation(owners),   // never reconciled; escalate
+      ask_id: askId, type, sources, owners,
+      recommendation: type === "complementary" ? null : recommendation(owners),   // never reconciled; escalate
     });
   });
 
@@ -219,8 +268,20 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
 // Status (A7) over what survived stage 1 and, when it ran, stage 2. `claims` and `relationships` default to the stage 1
 // survivors; the pipeline passes the entailment survivors and the stage 2 drops instead.
 export function finalizeAnswer(s1: Stage1Result, kept?: { claims: VerifiedClaim[]; relationships: VerifiedRelationship[]; dropped: Dropped[] }): VerifyResult {
-  const claims = kept?.claims ?? s1.claims, relationships = kept?.relationships ?? s1.relationships;
+  const relationships = kept?.relationships ?? s1.relationships;
   const dropped = [...s1.dropped, ...(kept?.dropped ?? [])];
+  // A claim that only restates a side of a reported conflict (its quote lies inside that side's quote, same ask, same section) is shown once, in
+  // the conflict block, so that one side never appears as "the answer" before the conflict is revealed. Claims with other quotes stay.
+  const sideText = new Map<string, string>();
+  for (const r of relationships.filter((x) => x.type !== "complementary")) for (const s of r.sources) {
+    const k = `${r.ask_id}|${s.section_id}`; sideText.set(k, `${sideText.get(k) ?? ""} ${s.quote_fragments.map(normalizeText).join(" ")}`);
+  }
+  const restates = (c: VerifiedClaim) => { const t = sideText.get(`${c.ask_id}|${c.section_id}`); return !!t && c.quote_fragments.every((f) => t.includes(normalizeText(f))); };
+  const claims = (kept?.claims ?? s1.claims).filter((c) => {
+    if (!restates(c)) return true;
+    dropped.push({ item: "claim_superseded", id: c.id, failed: ["restates_side_of_conflict"] });
+    return false;
+  });
   const fin = computeStatus({ asks: s1.asks, claims, relationships, notCovered: s1.notCovered, asksWithSubmittedClaims: s1.asksWithSubmittedClaims });
   fin.superseded.forEach((id) => dropped.push({ item: "claim_superseded", id, failed: ["superseded_by_absence"] }));
   return {

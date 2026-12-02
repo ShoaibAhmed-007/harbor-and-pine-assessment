@@ -11,10 +11,10 @@ export default function ProgressSteps() {
   const [step, setStep] = useState(0);
   useEffect(() => { const t = setTimeout(() => setStep(1), STEP_ADVANCE_MS); return () => clearTimeout(t); }, []);
   return (
-    <div role="status" aria-live="polite" className="rounded border border-slate-300 bg-white p-3 text-sm text-slate-800" data-testid="progress">
-      <ol className="space-y-1">
+    <div role="status" aria-live="polite" className="hp-rise inline-block rounded-lg border border-[var(--line-dark)] bg-[var(--rf-2)] px-5 py-3.5 text-sm text-[var(--on-dark)]" data-testid="progress">
+      <ol className="space-y-1.5">
         {PROGRESS_STEPS.map((label, i) => (
-          <li key={label} aria-current={i === step ? "step" : undefined} className={i === step ? "font-semibold text-[var(--navy)]" : i < step ? "text-slate-500" : "text-slate-400"}>
+          <li key={label} aria-current={i === step ? "step" : undefined} className={i === step ? "font-medium text-[var(--sun)]" : i < step ? "text-[var(--on-dark-mid)]" : "text-[var(--on-dark-low)]"}>
             <span aria-hidden="true">{i < step ? "✓ " : i === step ? "● " : "○ "}</span>{label}{i === step ? "…" : ""}
           </li>
         ))}

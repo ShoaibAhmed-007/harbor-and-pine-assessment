@@ -18,11 +18,11 @@ export default function TemplateCard({ sectionId, templateId }: { sectionId: str
   }
 
   return (
-    <div className="mt-1 rounded-md border border-slate-300 bg-white p-3" role="group" aria-label={`Template ${templateId}`}>
+    <div className="mt-1 rounded-md border border-[var(--stone)] border-l-[3px] border-l-[var(--brass-m)] bg-[#FAF8F0] p-3 text-[var(--ink-g)]" role="group" aria-label={`Template ${templateId}`}>
       {tpl ? (<>
         <div className="flex items-start justify-between gap-2">
-          <p className="text-sm font-semibold text-[var(--navy)]">{tpl.title}</p>
-          <button type="button" onClick={copy} className="min-h-9 shrink-0 rounded border border-[var(--navy)] px-3 py-1 text-xs font-medium text-[var(--navy)] hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2">
+          <p className="text-sm font-semibold text-[var(--rf-2)]">{tpl.title}</p>
+          <button type="button" onClick={copy} className="min-h-9 shrink-0 rounded-md border border-[var(--rf-3)] bg-white px-3 py-1 text-xs font-medium text-[var(--rf-3)] transition-colors hover:bg-[var(--sage-soft)] focus-visible:outline-2 focus-visible:outline-offset-2">
             {copied ? "Copied" : "Copy template"}
           </button>
         </div>

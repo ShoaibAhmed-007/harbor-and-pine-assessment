@@ -7,7 +7,7 @@ export default function CitationChip({ sectionKey, sectionId, onOpen }: { sectio
   const label = chipLabel(sectionKey);
   return (
     <button type="button" onClick={() => onOpen(sectionId)} aria-label={`Source ${label}. Show source card`}
-      className="mx-0.5 inline-flex min-h-7 items-center rounded-full border border-[var(--pine)] bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-[var(--pine)] hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--navy)]">
+      className="mx-0.5 inline-flex min-h-7 items-center rounded-md border border-[var(--moss)]/70 bg-[#DDE6D0] px-2 py-0.5 text-xs font-semibold text-[var(--rf-2)] transition-colors hover:bg-[var(--leaf)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--rf-3)]">
       {label}
     </button>
   );

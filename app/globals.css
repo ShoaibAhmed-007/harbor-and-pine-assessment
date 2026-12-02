@@ -1,12 +1,87 @@
 @import "tailwindcss";
 
+/* Harbor & Pine: rainforest lodge. Dark canopy for the shell and navigation, warm parchment for anything long to read.
+   The slate scale is remapped to warm neutrals so the admin screens (light theme) inherit the palette. */
+@theme {
+  --color-slate-50: #faf8f3;
+  --color-slate-100: #f3efe6;
+  --color-slate-200: #e6e0d2;
+  --color-slate-300: #d3ccbb;
+  --color-slate-400: #a9a493;
+  --color-slate-500: #6b6b5f;
+  --color-slate-600: #5b5c52;
+  --color-slate-700: #44463e;
+  --color-slate-800: #2c2f2a;
+  --color-slate-900: #1d211d;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+}
+
 :root {
-  --navy: #13294b;
-  --pine: #1f5c45;
+  /* light theme (admin) */
+  --ivory: #faf8f3; --paper: #fffdf8; --forest: #1e4033; --forest-hover: #16332a; --sage: #7d9482; --sage-soft: #e7ede6; --brass: #9a7b3c;
+  --ink: #1d211d; --navy: #1e4033; --pine: #3f6b55; --shadow-soft: 0 1px 2px rgba(30, 40, 30, 0.05), 0 4px 14px rgba(30, 40, 30, 0.05);
+
+  /* rainforest palette */
+  --rf-0: #071f18;   /* deep rainforest: application shell */
+  --rf-1: #0b2b20;   /* forest green: navigation */
+  --rf-2: #123d2d;   /* deep emerald: raised dark surfaces */
+  --rf-3: #1b5038;   /* canopy green: actions, user messages */
+  --moss: #647c56;
+  --leaf: #c6d5b7; --sage-l: #a8be9a;
+  --brass-m: #b79a62; --sun: #d9c69a;
+  --parch: #f3f0e6; --parch-2: #e8e6d9; --stone: #d4d5c8;
+  --ink-g: #15271f;                  /* text on parchment */
+  --on-dark: #eef0e2; --on-dark-mid: #c3cdb6; --on-dark-low: #9fb094;
+  --line-dark: rgba(168, 190, 154, 0.18);
+  --line-light: rgba(21, 39, 31, 0.14);
+
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 
-/* Respect reduced-motion preferences; nothing here animates by default. */
+body { background: var(--ivory); color: var(--ink); }
+h1, h2 { font-family: var(--font-serif); letter-spacing: -0.005em; }
+::selection { background: rgba(168, 190, 154, 0.35); }
+:focus-visible { outline: 2px solid var(--pine); outline-offset: 2px; }
+
+/* ---- dark canopy surfaces (login and chat). Text colour is always set on the element, never inherited from these wrappers. ---- */
+.hp-shell {
+  background:
+    radial-gradient(60% 45% at 16% -8%, rgba(217, 198, 154, 0.10), transparent 62%),
+    radial-gradient(55% 45% at 88% 4%, rgba(100, 124, 86, 0.20), transparent 66%),
+    linear-gradient(180deg, #0b2b20 0%, #071f18 58%, #051811 100%);
+}
+.hp-shell :focus-visible, .hp-shell-login :focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+.hp-shell-login {
+  background:
+    radial-gradient(70% 55% at 80% 0%, rgba(100, 124, 86, 0.28), transparent 65%),
+    radial-gradient(50% 40% at 8% 100%, rgba(183, 154, 98, 0.10), transparent 62%),
+    linear-gradient(180deg, #0b2b20 0%, #071f18 62%, #051811 100%);
+}
+/* CSS canopy: always present under the WebGL Aurora, and the whole effect when WebGL is unavailable or motion is reduced */
+.hp-canopy-css {
+  background:
+    radial-gradient(42% 60% at 22% 0%, rgba(168, 190, 154, 0.22), transparent 70%),
+    radial-gradient(38% 55% at 62% -4%, rgba(100, 124, 86, 0.30), transparent 72%),
+    radial-gradient(30% 45% at 90% 8%, rgba(217, 198, 154, 0.12), transparent 70%);
+  background-size: 140% 140%;
+  animation: hp-drift 38s ease-in-out infinite alternate;
+}
+@keyframes hp-drift { from { background-position: 0% 0%; } to { background-position: 14% 6%; } }
+.hp-fade-bottom { -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%); mask-image: linear-gradient(180deg, #000 55%, transparent 100%); }
+
+.hp-parchment { background: var(--parch); color: var(--ink-g); border: 1px solid var(--stone); }
+.hp-hairline-dark { border-color: var(--line-dark); }
+
+@keyframes hp-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.hp-rise { animation: hp-rise 260ms ease-out both; }
+@keyframes hp-reveal { from { opacity: 0; filter: blur(8px); transform: translateY(6px); } to { opacity: 1; filter: blur(0); transform: none; } }
+.hp-reveal { animation: hp-reveal 900ms cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+@keyframes hp-slide { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.hp-slide { animation: hp-slide 220ms ease-out both; }
+@keyframes hp-breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.hp-breathe { animation: hp-breathe 2.6s ease-in-out infinite; }
+
+/* Respect reduced-motion preferences. */
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }

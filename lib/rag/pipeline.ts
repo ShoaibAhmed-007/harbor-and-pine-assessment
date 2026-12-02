@@ -10,7 +10,11 @@ import { ENTAILMENT_TIMEOUT_MS, callEntailment, type VerifierModel } from "./ver
 import { REWRITE_TIMEOUT_MS, rewriteQuery, type HistoryMessage } from "./rewrite";
 import { REGENERATION_MIN_REMAINING_MS, asksThatLostAllClaims, buildFeedback, regenerationTrigger, relevantFailures } from "./regenerate";
 import { settledAsks, tier2Trigger, type Tier2Reason } from "./tier2";
-import { getNameMasks } from "./masks";
+import { conflictFeedback, findConflictCandidates } from "./conflicts";
+import { findOmissionCandidates, omissionFeedback } from "./completeness";
+import { normalizeText } from "./normalize";
+import { getCorpusScope } from "./masks";
+import type { PropertyScope } from "./scope";
 import type { ContextSection, RetrievalResult } from "./types";
 import type { VerifiedAnswer } from "./schema";
 
@@ -157,8 +161,8 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
     }
 
     // --- name masks (D3) ---
-    let nameMasks: string[];
-    try { nameMasks = await timebox(getNameMasks(deps.supabase), remaining(), "deadline"); }
+    let nameMasks: string[], propertyScope: PropertyScope;
+    try { ({ nameMasks, propertyScope } = await timebox(getCorpusScope(deps.supabase), remaining(), "deadline")); }
     catch (e) { return e instanceof StageError ? fail(e.stage, e.code) : fail("retrieval", "corpus_read_failed"); }
 
     // One tier: generate, stage 1, stage 2, with at most one regeneration (A6 step 8: per tier one answer call plus one regeneration,
@@ -184,7 +188,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
 
         // Stage 1 (deterministic)
         let s1: Stage1Result;
-        try { s1 = verifyStage1({ output: gen.output, question: input.question, context: handleMap, nameMasks }); }
+        try { s1 = verifyStage1({ output: gen.output, question: input.question, context: handleMap, nameMasks, propertyScope }); }
         catch { return { ok: false, stage: "verification", code: "failed" }; }
 
         // Stage 2 (entailment). Skipped only when neither claims nor relationships survived stage 1 (nothing to judge).
@@ -227,16 +231,28 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       let anyProduced = produced(first.attempt);
 
       // --- regeneration (A8): once, only when a failed claim is an authority claim or contains a number, or an ask lost all its claims ---
-      const trigger = regenerationTrigger(first.attempt.failedClaims, first.attempt.verified.answer, first.attempt.stage1.asksWithSubmittedClaims);
+      const conflicts = findConflictCandidates(first.attempt.verified.answer, handleMap, 4, propertyScope);
+      const omissions = findOmissionCandidates(first.attempt.verified.answer, handleMap);
+      const trigger = regenerationTrigger(first.attempt.failedClaims, first.attempt.verified.answer, first.attempt.stage1.asksWithSubmittedClaims, conflicts, omissions);
       if (trigger.regenerate) {
         let regeneration: Record<string, unknown>;
         if (remaining() < REGENERATION_MIN_REMAINING_MS) {
           regeneration = { triggered: true, reasons: trigger.reasons, outcome: "skipped_deadline" };
         } else {
           const lost = asksThatLostAllClaims(first.attempt.verified.answer, first.attempt.stage1.asksWithSubmittedClaims);
-          const feedback = buildFeedback(relevantFailures(first.attempt.failedClaims, first.attempt.verified.answer), lost);
+          const feedback = buildFeedback(relevantFailures(first.attempt.failedClaims, first.attempt.verified.answer), lost, [...conflictFeedback(conflicts), ...omissionFeedback(omissions)]);
           const second = await runAttempt(2, feedback);
-          if (second.ok) { final = second.attempt; anyProduced = anyProduced || produced(second.attempt); regeneration = { triggered: true, reasons: trigger.reasons, outcome: "replaced" }; }
+          // A regeneration triggered ONLY by a probe (possible conflict / possible omission) must not make the answer worse. It replaces the first
+          // attempt only when it settles at least as many asks AND does what the probe asked: reports more conflict/ambiguity relationships, or
+          // quotes the neighbouring text the probe pointed at. Any other trigger keeps the A8 behaviour.
+          const probeOnly = trigger.reasons.every((r) => r === "possible_conflict" || r === "possible_omission");
+          const flagged = (a: Attempt) => a.verified.answer.relationships.filter((r) => r.type !== "complementary").length;
+          const shown = (a: Attempt) => normalizeText([...a.verified.answer.claims.flatMap((c) => c.quote_fragments), ...a.verified.answer.relationships.flatMap((r) => r.sources.flatMap((s) => s.quote_fragments))].join(" "));
+          const better = second.ok && settledAsks(second.attempt.verified.answer) >= settledAsks(first.attempt.verified.answer)
+            && ((conflicts.length > 0 && flagged(second.attempt) > flagged(first.attempt))
+              || (omissions.length > 0 && omissions.some((o) => shown(second.attempt).includes(normalizeText(o.text).replace(/[.!?]+$/, "")))));
+          if (second.ok && (!probeOnly || better)) { final = second.attempt; anyProduced = anyProduced || produced(second.attempt); regeneration = { triggered: true, reasons: trigger.reasons, outcome: "replaced" }; }
+          else if (second.ok) regeneration = { triggered: true, reasons: trigger.reasons, outcome: "kept_first" };
           else regeneration = { triggered: true, reasons: trigger.reasons, outcome: "failed", stage: second.stage, code: second.code };   // attempt 1 stands
         }
         first.attempt.answerRow.retrieval = { ...first.attempt.answerRow.retrieval, regeneration };

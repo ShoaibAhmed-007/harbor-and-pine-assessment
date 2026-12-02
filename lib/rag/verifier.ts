@@ -90,7 +90,7 @@ For every claim, return one object with the claim's id, a verdict, answers_ask a
 - "supported": the quote_fragments alone state or directly entail everything in the claim, including every condition, actor, number, time and property. heading_path and owner are context for reading the quote; they never supply a condition, actor or property the quote does not state.
 - "partial": the quote supports part of the claim, but the claim adds, drops or generalizes a condition, exception, scope or property.
 - "unsupported": the quote does not support the claim, or contradicts it.
-- answers_ask: true only if the claim actually answers the question in question_span.
+- answers_ask: true if the claim states information that responds to the question in question_span. That includes a direct answer, a condition on which the answer depends, and a CORRECTION: when the question asserts a value or fact and the claim states the documented value or fact instead, the claim answers the ask, even though it does not agree with the question's wording or repeat it. Do not mark a correct, supported correction as not answering. answers_ask is false only when the claim is about something else than what the ask is about.
 - reason: one short sentence (at most 200 characters) for the internal log. It is never shown to anyone.
 
 For every relationship, return one object with its id and type_ok. type_ok is true only if the quoted fragments of its sources really show the stated type: "contradiction" means the sources give different answers to the same question; "ambiguity" means it is unclear which source applies; "complementary" means they state different parts of one answer and can all be true together. Otherwise false.

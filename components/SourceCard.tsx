@@ -37,8 +37,8 @@ export default function SourceCard({ id, sectionId, sectionKey, fragments, openS
   const current = currentId ? get(currentId) : undefined;
 
   return (
-    <section id={id} aria-label={`${info ? info.doc.title : "SOP section"}, ${chipLabel(sectionKey)}`} className="rounded-md border border-slate-300 bg-white p-3 text-sm">
-      <h3 id={`${id}-h`} ref={headingRef} tabIndex={-1} className="font-semibold text-[var(--navy)] focus-visible:outline-2 focus-visible:outline-[var(--navy)]">
+    <section id={id} aria-label={`${info ? info.doc.title : "SOP section"}, ${chipLabel(sectionKey)}`} className="rounded-lg border border-[var(--stone)] border-l-4 border-l-[var(--moss)] bg-[var(--parch)] px-5 py-4 text-sm text-[var(--ink-g)] shadow-[var(--shadow-soft)]">
+      <h3 id={`${id}-h`} ref={headingRef} tabIndex={-1} className="font-serif text-base text-[var(--rf-2)] focus-visible:outline-2 focus-visible:outline-[var(--rf-3)]">
         {info ? info.doc.title : chipLabel(sectionKey)}
       </h3>
       {info && <p className="text-xs text-slate-600">{[chipLabel(info.section_key), ...info.heading_path.slice(1)].join(" › ")}</p>}
@@ -72,7 +72,7 @@ export default function SourceCard({ id, sectionId, sectionKey, fragments, openS
 
       <div className="mt-2 space-y-2" aria-label="Verified quote">
         {fragments.map((group, i) => (
-          <blockquote key={i} className="border-l-4 border-[var(--pine)] bg-slate-50 px-3 py-1 text-slate-900">
+          <blockquote key={i} className="rounded-md border-l-2 border-[var(--moss)] bg-[#FAF8F0] px-3 py-1.5 text-[var(--ink-g)]">
             {group.map((f, j) => <p key={j} className={j ? "mt-1" : ""}><QuoteText text={f} /></p>)}
           </blockquote>
         ))}
@@ -81,7 +81,7 @@ export default function SourceCard({ id, sectionId, sectionKey, fragments, openS
       {info && (
         <div className="mt-2">
           <button type="button" aria-expanded={expanded} aria-controls={`${id}-full`} onClick={() => setExpanded((v) => !v)}
-            className="inline-flex min-h-8 items-center text-xs font-medium text-[var(--navy)] underline focus-visible:outline-2 focus-visible:outline-offset-2">
+            className="inline-flex min-h-8 items-center text-xs font-semibold text-[var(--rf-3)] underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2">
             {expanded ? "Hide full section" : "View full section"}
           </button>
           {expanded && <div id={`${id}-full`} className="mt-2 rounded border border-slate-200 bg-slate-50 p-2"><Markdown source={info.content_md} /></div>}

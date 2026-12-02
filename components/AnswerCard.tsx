@@ -14,9 +14,9 @@ import type { UiAnswer, UiMessage } from "@/lib/shared/types";
 // anything the server did not verify.
 const STATUS_LABEL = { answered: "Answered", partial: "Partial answer", not_covered: "Not covered" } as const;
 const STATUS_STYLE = {
-  answered: "border-[var(--pine)] bg-emerald-50 text-emerald-950",
-  partial: "border-sky-700 bg-sky-50 text-sky-950",
-  not_covered: "border-amber-600 bg-amber-50 text-amber-950",
+  answered: "border-[var(--sage-l)]/60 bg-[var(--rf-2)] text-[var(--leaf)]",
+  partial: "border-[var(--brass-m)]/70 bg-[#2B2815] text-[var(--sun)]",
+  not_covered: "border-[var(--brass-m)]/70 bg-[#2B2815] text-[var(--sun)]",
 } as const;
 
 interface SourceRef { sectionId: string; sectionKey: string; fragments: string[][] }
@@ -52,44 +52,44 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
   const abstaining = answer.status === "not_covered";
 
   return (
-    <article aria-label={`Assistant answer: ${STATUS_LABEL[answer.status]}`} className="space-y-3">
+    <article aria-label={`Assistant answer: ${STATUS_LABEL[answer.status]}`} className="hp-rise space-y-3">
       {/* A green "Answered" above a conflict would overstate confidence: the conflict banner is the status in that case (A11). */}
       {!(answer.status === "answered" && conflicts.length > 0) && (
-        <div className={`inline-block rounded border-l-4 px-3 py-1 text-sm font-semibold ${STATUS_STYLE[answer.status]}`} data-testid="status-banner">
+        <div className={`inline-block rounded-md border px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] ${STATUS_STYLE[answer.status]}`} data-testid="status-banner">
           {STATUS_LABEL[answer.status]}
         </div>
       )}
 
       {answer.asker_role_claim && (
-        <p role="note" className="rounded border border-slate-300 bg-slate-100 px-3 py-2 text-sm text-slate-900">{ROLE_NOTICE}</p>
+        <p role="note" className="rounded-lg border border-[var(--stone)] bg-[var(--parch-2)] px-4 py-3 text-sm text-[var(--ink-g)]">{ROLE_NOTICE}</p>
       )}
 
       {conflicts.map((r, i) => (
-        <div key={i} role="group" aria-label={BANNERS[r.type as "contradiction" | "ambiguity"]} className="rounded-md border-2 border-orange-600 bg-orange-50 p-3 text-sm text-orange-950">
-          <h2 className="font-bold">{BANNERS[r.type as "contradiction" | "ambiguity"]}</h2>
-          <p className="mt-1 italic">&ldquo;{spanOf(r.ask_id)}&rdquo;</p>
+        <div key={i} role="group" aria-label={BANNERS[r.type as "contradiction" | "ambiguity"]} className="rounded-lg border border-[var(--brass-m)] border-l-[5px] bg-[#F2EBD3] p-4 text-sm text-[var(--ink-g)] shadow-[0_16px_40px_-26px_rgba(0,0,0,0.8)]">
+          <h2 className="text-lg text-[#5B4A20]">{BANNERS[r.type as "contradiction" | "ambiguity"]}</h2>
+          <p className="mt-1 italic text-[#4d4a33]">&ldquo;{spanOf(r.ask_id)}&rdquo;</p>
           <ul className="mt-2 space-y-2">
             {r.sources.map((s, j) => (
               <li key={j}>
-                <blockquote className="border-l-4 border-orange-600 bg-white px-3 py-1 text-slate-900">
+                <blockquote className="rounded-md border-l-[3px] border-[var(--brass-m)] bg-[var(--parch)] px-3 py-2 text-[var(--ink-g)]">
                   {s.quote_fragments.map((f, k) => <p key={k} className={k ? "mt-1" : ""}><QuoteText text={f} /></p>)}
                 </blockquote>
                 <div className="mt-1">{chip(s.section_key, s.section_id)}</div>
               </li>
             ))}
           </ul>
-          {r.recommendation && <p className="mt-2 font-medium">{r.recommendation}</p>}
+          {r.recommendation && <p className="mt-3 border-t border-[var(--brass-m)]/50 pt-3 font-medium text-[#4a3d18]">{r.recommendation}</p>}
         </div>
       ))}
 
       {answer.claims.length > 0 && (
-        <ul className="space-y-2 text-sm text-slate-900">
+        <ul className="hp-parchment divide-y divide-[var(--line-light)] rounded-lg text-[15px] shadow-[0_16px_40px_-28px_rgba(0,0,0,0.9)]">
           {answer.claims.map((c) => (
-            <li key={c.id} className="rounded border border-slate-200 bg-white p-3">
+            <li key={c.id} className="px-5 py-4 leading-relaxed">
               {c.kind === "authority" && c.actor && (
-                <span className="mb-1 mr-2 inline-block rounded bg-[var(--navy)] px-2 py-0.5 text-xs font-semibold text-white">Approval: {c.actor}</span>
+                <span className="mb-1 mr-2 inline-block rounded bg-[var(--rf-3)] px-2 py-0.5 text-xs font-semibold text-[var(--parch)]">Approval: {c.actor}</span>
               )}
-              {c.kind === "exception" && <span className="mb-1 mr-2 inline-block rounded bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-900">Exception</span>}
+              {c.kind === "exception" && <span className="mb-1 mr-2 inline-block rounded bg-[var(--stone)] px-2 py-0.5 text-xs font-semibold text-[var(--ink-g)]">Exception</span>}
               {c.kind === "template" && c.template_id
                 ? <TemplateCard sectionId={c.section_id} templateId={c.template_id} />
                 : <span>{c.text}</span>}
@@ -100,13 +100,13 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
       )}
 
       {(answer.not_covered.length > 0 || abstaining) && (
-        <div role="group" aria-label="Not covered" className="rounded-md border border-amber-600 bg-amber-50 p-3 text-sm text-amber-950" data-testid="abstention">
+        <div role="group" aria-label="Not covered" className="rounded-lg border border-amber-800/30 border-l-[5px] border-l-[var(--brass-m)] bg-[#F2EBD3] p-4 text-sm text-[var(--ink-g)]" data-testid="abstention">
           {abstaining && <p className="font-semibold">{ABSTENTION_OPENING}</p>}
           {answer.not_covered.map((n, i) => (
             <div key={i} className={abstaining || i > 0 ? "mt-2" : ""}>
               <p>{NOT_COVERED_SENTENCES[n.reason]} <q>{spanOf(n.ask_id)}</q></p>
               {n.quote_fragments && n.section_key && n.section_id && (
-                <blockquote className="mt-1 border-l-4 border-amber-600 bg-white px-3 py-1 text-slate-900">
+                <blockquote className="mt-2 rounded-md border-l-[3px] border-[var(--brass-m)] bg-[var(--parch)] px-3 py-2 text-[var(--ink-g)]">
                   {n.quote_fragments.map((f, k) => <p key={k} className={k ? "mt-1" : ""}><QuoteText text={f} /></p>)}
                   <div className="mt-1">{chip(n.section_key, n.section_id)}</div>
                 </blockquote>
@@ -118,7 +118,7 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
 
       {sources.length > 0 && (
         <div role="group" aria-labelledby={`${idBase}-sources`} className="space-y-2">
-          <h2 id={`${idBase}-sources`} className="text-sm font-semibold text-slate-800">Sources</h2>
+          <h2 id={`${idBase}-sources`} className="text-lg text-[var(--on-dark-mid)]">Sources</h2>
           {sources.map((s) => (
             <SourceCard key={s.sectionId} id={`${idBase}-src-${s.sectionId}`} sectionId={s.sectionId} sectionKey={s.sectionKey}
               fragments={s.fragments} openSignal={signals[s.sectionId] ?? 0} />

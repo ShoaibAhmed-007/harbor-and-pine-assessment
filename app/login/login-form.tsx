@@ -29,20 +29,20 @@ export default function LoginForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="mt-4 space-y-3">
+    <form onSubmit={onSubmit} className="space-y-4">
       <label className="block text-sm">
-        <span className="text-slate-700">Email</span>
+        <span className="text-sm font-medium text-[var(--ink-g)]">Email</span>
         <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)}
-          className="mt-1 w-full rounded border border-slate-300 px-3 py-2 focus:outline-2 focus:outline-[var(--pine)]" />
+          className="mt-1.5 w-full rounded-lg border border-[#B9BCA9] bg-[#FBFAF4] px-3.5 py-2.5 text-[var(--ink-g)] transition-colors hover:border-[var(--moss)] focus:border-[var(--rf-3)] focus:outline-2 focus:outline-[var(--rf-3)]" />
       </label>
       <label className="block text-sm">
-        <span className="text-slate-700">Password</span>
+        <span className="text-sm font-medium text-[var(--ink-g)]">Password</span>
         <input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)}
-          className="mt-1 w-full rounded border border-slate-300 px-3 py-2 focus:outline-2 focus:outline-[var(--pine)]" />
+          className="mt-1.5 w-full rounded-lg border border-[#B9BCA9] bg-[#FBFAF4] px-3.5 py-2.5 text-[var(--ink-g)] transition-colors hover:border-[var(--moss)] focus:border-[var(--rf-3)] focus:outline-2 focus:outline-[var(--rf-3)]" />
       </label>
-      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {error && <p role="alert" className="rounded-lg border border-red-800/30 bg-red-50 px-3.5 py-2.5 text-sm text-red-900">{error}</p>}
       <button type="submit" disabled={busy}
-        className="w-full rounded bg-[var(--navy)] px-3 py-2 text-sm font-medium text-white disabled:opacity-60">
+        className="w-full rounded-lg bg-[var(--rf-3)] px-4 py-3 text-base font-medium text-[var(--parch)] shadow-sm transition-colors hover:bg-[#226244] disabled:cursor-wait disabled:bg-[#5d7a69]">
         {busy ? "Signing in…" : "Sign in"}
       </button>
     </form>

@@ -107,6 +107,8 @@ Configuration chosen for delivery: `OPENAI_CHAT_MODEL=gpt-5.4-mini`, `OPENAI_VER
 Not deployed yet. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps (Supabase production project, migrations, ingestion, account seeding, Vercel environment variables, live-URL verification) and `docs/DEMO_SCRIPT.md` a three-minute demo that runs locally with scripted services.
 
 ## Known limitations
+After the 20-question pilot (see `FUNCTIONAL_COMPLETION_REPORT.md`) the pipeline completes a complete table row's header from the source, keeps a conflict relationship when the claims behind it verified, probes once for a competing section that names a different actor, accepts a supported correction of a value the question asserts, and drops a claim about a different property than the one asked. These fixes are covered by offline scripted tests only; they have not been re-run against the real models.
+
 No streaming (the UI shows timer-driven progress steps); English-only full-text search; small evaluation sample (30 golden questions); LLM variance; the Access Sheet, contact sheet and other external resources named in the SOPs are absent by design and are never invented; duplicate-turn protection is application-level and can race across tabs; semantic entailment and conflict classification depend on the verifier model and are unproven against a real one; sign-up is disabled (seeded accounts only).
 
 ## API (M1 task 8)

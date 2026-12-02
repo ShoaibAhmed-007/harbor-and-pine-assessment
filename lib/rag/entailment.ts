@@ -1,7 +1,10 @@
 import { z } from "zod";
 import type { ContextSection } from "./types";
 import type { Dropped, FailedClaim, Stage1Result } from "./verify";
-import { ENTAILMENT_VERDICTS, type EntailmentVerdict, type VerifiedClaim, type VerifiedRelationship } from "./schema";
+import { contentStems } from "./conflicts";
+import { quantityUnits } from "./quantities";
+export { quantityUnits } from "./quantities";
+import { ENTAILMENT_VERDICTS, type EntailmentVerdict, type VerifiedAsk, type VerifiedClaim, type VerifiedRelationship } from "./schema";
 
 // A8 stage 2, semantic entailment. One batched call per answer attempt to the verifier model at temperature 0.
 // Per claim the verifier returns verdict (supported, partial, unsupported), answers_ask and a short internal reason (logged,
@@ -91,13 +94,29 @@ export function validateEntailment(expected: { claimIds: string[]; relationshipI
 export interface EntailmentApplied {
   claims: VerifiedClaim[]; relationships: VerifiedRelationship[]; dropped: Dropped[]; failedClaims: FailedClaim[];
   // Every judgement, kept or dropped, for the entailment llm_calls row. Reasons live here and in citations.verification only.
-  judgements: { id: string; verdict: EntailmentVerdict; answers_ask: boolean; reason: string; kept: boolean; missing: boolean }[];
+  judgements: { id: string; verdict: EntailmentVerdict; answers_ask: boolean; reason: string; kept: boolean; missing: boolean; rescued: boolean }[];
+}
+
+// A claim that CORRECTS a value the question asserts ("The pet fee is $50 per night, correct?" against a quote giving $75 per stay) does not
+// affirm the question's wording, so a verifier may judge answers_ask = false although the claim is exactly the answer. Such a claim is kept
+// only when ALL of these hold: the verifier found it SUPPORTED by its quote; it shares at least two content words with the ask's question span
+// (it is about the same thing); and the span states a quantity (money, percent or a time/size unit) that the claim's text and quote state
+// differently for the same unit and never state as asked. Support is never relaxed: an unsupported or partial claim is dropped as before.
+export function isPremiseCorrection(span: string, claimText: string, fragments: string[]): boolean {
+  const asked = quantityUnits(span);
+  if (!asked.size) return false;
+  const stated = quantityUnits([claimText, ...fragments].join(" "));
+  const differs = [...asked].some(([unit, values]) => { const s = stated.get(unit); return !!s && s.size > 0 && ![...values].some((v) => s.has(v)); });
+  if (!differs) return false;
+  const a = contentStems(span, []); let shared = 0;
+  for (const w of contentStems(claimText, [])) if (a.has(w)) shared++;
+  return shared >= 2;
 }
 
 // Drop codes are short on purpose: summarizeDrops turns them into `claim:<code>` keys that the admin allowlist accepts.
 const DROP_CODE = { partial: "e_partial", unsupported: "e_unsupported", notAnswering: "e_not_answering" } as const;
 
-export function applyEntailment(s1: Pick<Stage1Result, "claims" | "relationships">, v: Extract<EntailmentValidation, { ok: true }>): EntailmentApplied {
+export function applyEntailment(s1: Pick<Stage1Result, "claims" | "relationships"> & { asks?: VerifiedAsk[] }, v: Extract<EntailmentValidation, { ok: true }>): EntailmentApplied {
   const dropped: Dropped[] = [], failedClaims: FailedClaim[] = [], judgements: EntailmentApplied["judgements"] = [];
   const claims: VerifiedClaim[] = [];
   for (const c of s1.claims) {
@@ -106,10 +125,14 @@ export function applyEntailment(s1: Pick<Stage1Result, "claims" | "relationships
     const verdict: EntailmentVerdict = j?.verdict ?? "unsupported";
     const answersAsk = j?.answers_ask ?? false;
     const reason = j?.reason ?? "no verdict returned";
-    const kept = verdict === "supported" && answersAsk;
-    judgements.push({ id: c.id, verdict, answers_ask: answersAsk, reason, kept, missing });
+    const span = s1.asks?.find((a) => a.id === c.ask_id)?.question_span ?? "";
+    const rescued = verdict === "supported" && !answersAsk && !!span && isPremiseCorrection(span, c.text, c.quote_fragments);
+    const kept = verdict === "supported" && (answersAsk || rescued);
+    // The verifier's own answers_ask stays in the judgement log; the private reason records why the claim was kept anyway.
+    const shownReason = rescued ? `${reason} [kept: states the documented value for a value the question asserts]`.slice(0, 300) : reason;
+    judgements.push({ id: c.id, verdict, answers_ask: answersAsk, reason: shownReason, kept, missing, rescued });
     if (kept) {
-      claims.push({ ...c, verification: { ...c.verification, entailment: verdict, answers_ask: answersAsk, reason } });
+      claims.push({ ...c, verification: { ...c.verification, entailment: verdict, answers_ask: answersAsk || rescued, reason: shownReason } });
       continue;
     }
     // supported but not answering its ask is its own failure; a partial or unsupported verdict is reported as such
