@@ -14,6 +14,8 @@ import { conflictFeedback, findConflictCandidates } from "./conflicts";
 import { findOmissionCandidates, omissionFeedback } from "./completeness";
 import { normalizeText } from "./normalize";
 import { getCorpusScope } from "./masks";
+import { makeEligibility, type Eligibility } from "./applicability";
+import { isScopedProperty, propertyById } from "@/lib/shared/properties";
 import type { PropertyScope } from "./scope";
 import type { ContextSection, RetrievalResult } from "./types";
 import type { VerifiedAnswer } from "./schema";
@@ -49,7 +51,8 @@ export type PipelineOutcome =
       verificationReasons: VerificationReasonRow[] }
   | { kind: "error"; stage: ErrorStage; code: string; llmCalls: LlmCallLog[] };
 
-export interface PipelineInput { question: string; history?: HistoryMessage[] }
+// `property` is a canonical property id (validated by the chat route); absent or "all" = no property scope (the original behaviour).
+export interface PipelineInput { question: string; history?: HistoryMessage[]; property?: string }
 export interface PipelineDeps {
   supabase: SupabaseClient;    // user-scoped: retrieval and corpus reads go through RLS
   embedder: Embedder;
@@ -77,7 +80,7 @@ export function summarizeDrops(dropped: Dropped[]): Record<string, number> {
   return out;
 }
 
-function retrievalMeta(r: RetrievalResult): Record<string, unknown> {
+function retrievalMeta(r: RetrievalResult, property: string | null): Record<string, unknown> {
   const direct = r.rows.map((x) => ({ section_key: x.section_key, rrf: x.rrf, vec_rank: x.vec_rank, fts_rank: x.fts_rank, cosine: x.cosine, lex_cov: x.lex_cov, via_xref: false }));
   const expanded = r.expanded.map((s) => ({ section_key: s.section_key, rrf: s.retrieval.rrf, vec_rank: s.retrieval.vec_rank, fts_rank: s.retrieval.fts_rank,
     cosine: s.retrieval.cosine, lex_cov: s.retrieval.lex_cov, via_xref: true }));
@@ -87,6 +90,7 @@ function retrievalMeta(r: RetrievalResult): Record<string, unknown> {
     results: [...direct, ...expanded],
     tier2_reason: null,
     ...(r.expansionFailed ? { xref_expansion: "failed" } : {}),
+    ...(property ? { property_scope: { property, excluded_candidates: r.excludedByScope ?? 0 } } : {}),
   };
 }
 
@@ -143,16 +147,27 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
         finally { embedMs = now() - t0; }
       },
     };
+    // Property scope: the corpus's property names are needed BEFORE retrieval so ineligible sections never enter the context. Server-side only:
+    // the client sends a property id, the server maps it to the corpus's own name and classifies every section from its stored headings.
+    const scopedProperty = isScopedProperty(input.property) ? propertyById(input.property)! : null;
+    let eligible: Eligibility | undefined, selectedProperty: string | null = null, preScope: Awaited<ReturnType<typeof getCorpusScope>> | null = null, ineligibleCount = 0;
+    if (scopedProperty) {
+      try { preScope = await timebox(getCorpusScope(deps.supabase), remaining(), "deadline"); }
+      catch (e) { return e instanceof StageError ? fail(e.stage, e.code) : fail("retrieval", "corpus_read_failed"); }
+      selectedProperty = normalizeText(scopedProperty.name);
+      eligible = makeEligibility(scopedProperty.name, preScope.propertyScope);
+      ineligibleCount = preScope.headings.filter((h) => !h.section_key.endsWith("#0") && !eligible!(h)).length;
+    }
     let retrieval: RetrievalResult;
     try {
-      retrieval = await timebox(retrieve({ supabase: deps.supabase, embedder: timedEmbedder, query: resolvedQuery ?? input.question, config: cfg, expand: true }),
+      retrieval = await timebox(retrieve({ supabase: deps.supabase, embedder: timedEmbedder, query: resolvedQuery ?? input.question, config: cfg, expand: true, eligible, ineligibleCount }),
         remaining(), "deadline");
     } catch (e) {
       if (embedCalled) llmCalls.push({ purpose: "embedding", tier: null, model: deps.embedder.model, prompt_tokens: null, completion_tokens: null, latency_ms: embedMs, retrieval: null });
       if (e instanceof StageError) return fail(e.stage, e.code);
       return fail("retrieval", "failed");
     }
-    const meta = retrievalMeta(retrieval);
+    const meta = retrievalMeta(retrieval, scopedProperty?.id ?? null);
     llmCalls.push({ purpose: "embedding", tier: null, model: deps.embedder.model, prompt_tokens: null, completion_tokens: null,
       latency_ms: embedMs, retrieval: retrieval.lowConfidence ? meta : null });
 
@@ -162,7 +177,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
 
     // --- name masks (D3) ---
     let nameMasks: string[], propertyScope: PropertyScope;
-    try { ({ nameMasks, propertyScope } = await timebox(getCorpusScope(deps.supabase), remaining(), "deadline")); }
+    try { ({ nameMasks, propertyScope } = preScope ?? await timebox(getCorpusScope(deps.supabase), remaining(), "deadline")); }
     catch (e) { return e instanceof StageError ? fail(e.stage, e.code) : fail("retrieval", "corpus_read_failed"); }
 
     // One tier: generate, stage 1, stage 2, with at most one regeneration (A6 step 8: per tier one answer call plus one regeneration,
@@ -188,7 +203,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
 
         // Stage 1 (deterministic)
         let s1: Stage1Result;
-        try { s1 = verifyStage1({ output: gen.output, question: input.question, context: handleMap, nameMasks, propertyScope }); }
+        try { s1 = verifyStage1({ output: gen.output, question: input.question, context: handleMap, nameMasks, propertyScope, selectedProperty }); }
         catch { return { ok: false, stage: "verification", code: "failed" }; }
 
         // Stage 2 (entailment). Skipped only when neither claims nor relationships survived stage 1 (nothing to judge).
@@ -272,7 +287,7 @@ export async function runPipeline(input: PipelineInput, deps: PipelineDeps): Pro
       if (remaining() < TIER2_MIN_REMAINING_MS) { tier2 = { ...tier2, outcome: "skipped_deadline" }; }
       else {
         let corpus: Awaited<ReturnType<typeof fetchCorpusContext>> | null = null;
-        try { corpus = await timebox(fetchCorpusContext(deps.supabase), remaining(), "deadline"); }
+        try { corpus = await timebox(fetchCorpusContext(deps.supabase, eligible), remaining(), "deadline"); }
         catch { tier2 = { ...tier2, outcome: "failed", stage: "retrieval", code: "corpus_read_failed" }; }
         if (corpus && corpus.tokens > t2cfg.maxTokens) { tier2 = { ...tier2, outcome: "skipped_over_budget", corpus_tokens: corpus.tokens }; corpus = null; }
         if (corpus) {

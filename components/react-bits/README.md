@@ -1,10 +1,11 @@
 # React Bits components used by Harbor & Pine
 
-Copied unmodified from the public React Bits repository (`DavidHDev/react-bits`, `src/ts-default`), which is the library's documented copy-and-paste distribution:
+Copied from the public React Bits repository (`DavidHDev/react-bits`, `src/ts-default`), which is the library's documented copy-and-paste distribution:
 
 | File | Source | Used for |
 |---|---|---|
-| `Aurora.tsx` + `Aurora.css` | `Backgrounds/Aurora` | canopy light on the login page and the empty chat state (`components/Canopy.tsx`) |
-| `SpotlightCard.tsx` + `SpotlightCard.css` | `Components/SpotlightCard` | hover lighting on the suggested questions (`components/EmptyState.tsx`) |
+| `Aurora.tsx` + `Aurora.css` | `Backgrounds/Aurora` | the atmospheric light layer of the living background on the login page and the chat (`components/atmosphere/Atmosphere.tsx`) |
 
-Neither component needs an extra npm dependency (Aurora is plain WebGL2; SpotlightCard is plain React and CSS). Both are free, public components (not React Bits Pro). The license (MIT + Commons Clause) permits use inside an application; the components themselves must not be sold or redistributed, so this folder is not a published package.
+Aurora needs no extra npm dependency (plain WebGL2) and is a free, public component (not React Bits Pro). The license (MIT + Commons Clause) permits use inside an application; the component itself must not be sold or redistributed, so this folder is not a published package.
+
+Evaluated and not used: Particles, Silk and Waves (each needs `ogl` and a second WebGL context; the project uses one WebGL effect only), FadeContent/AnimatedContent (gsap), BlurText/SplitText (motion/gsap), SpotlightCard (tried; replaced by the local glass chip styling). Particles, the entrance reveals and the word-by-word heading are implemented with local CSS instead.

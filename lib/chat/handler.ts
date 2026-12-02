@@ -8,6 +8,8 @@ import { renderPlainText } from "@/lib/rag/render";
 import { toClientAnswer, toClientCitations } from "./sanitize";
 import { GENERIC_ERROR, rateLimitMessage } from "@/lib/rag/strings";
 import { apiError, apiJson, defaultLogger, errLabel, type Logger } from "@/lib/api/http";
+import { isScopedProperty } from "@/lib/shared/properties";
+import { buildRewriteHistory, type HistoryRow } from "./history";
 import { ChatRequestSchema, MAX_BODY_BYTES, issuesOf } from "./schemas";
 import { SessionNotFound, finishTurn, startTurn, type FinishPayload } from "./persist";
 import { RateLimitUnavailable, checkChatRateLimit, type RateLimitConfig } from "./ratelimit";
@@ -17,6 +19,12 @@ import { MAX_HISTORY_MESSAGES, type HistoryMessage } from "@/lib/rag/rewrite";
 // POST /api/chat. Pure logic with injected dependencies: the route file wires the real ones (lib/chat/deps.ts).
 // Order (A3): authenticate (getUser) -> validate -> rate limit -> ownership and duplicate-turn checks (user-scoped)
 // -> start_turn (secret-key) -> pipeline -> finish_turn (secret-key) -> JSON. Nothing is returned before verification.
+// The property an answer was generated under travels with the stored answer JSON (no schema change), so source cards never depend on the
+// currently selected property. Only a property-scoped answer carries it.
+function withScope<T extends object | null>(answer: T, property: string | undefined): T | (T & { property_scope: string }) {
+  return answer && isScopedProperty(property) ? { ...answer, property_scope: property } : answer;
+}
+
 export class ConfigError extends Error {
   constructor(message: string) { super(message); this.name = "ConfigError"; }
 }
@@ -58,7 +66,7 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   try { json = JSON.parse(raw); } catch { return apiError(400, "invalid_json", "Request body must be valid JSON."); }
   const parsed = ChatRequestSchema.safeParse(json);
   if (!parsed.success) return apiError(400, "invalid_request", "The request is not valid.", { issues: issuesOf(parsed.error) });
-  const { question, session_id: sessionId = null } = parsed.data;
+  const { question, session_id: sessionId = null, property } = parsed.data;
 
   // 3. Configuration is checked before anything is persisted: a misconfigured server must not leave orphan messages.
   let admin: SupabaseClient, embedder: Embedder, model: ChatModel, verifier: VerifierModel;
@@ -108,12 +116,11 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   let history: HistoryMessage[] = [];
   if (sessionId) {
     try {
-      const h = await supabase.from("messages").select("id, role, content, status").eq("session_id", turn.sessionId)
+      const h = await supabase.from("messages").select("id, role, content, status, answer").eq("session_id", turn.sessionId)
         .order("created_at", { ascending: false }).limit(MAX_HISTORY_MESSAGES + 1);
       if (!h.error) {
-        history = ((h.data ?? []) as { id?: string; role?: string; content?: unknown; status?: string | null }[])
-          .filter((m) => m.id !== turn.userMessageId && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim() && m.status !== "error")
-          .slice(0, MAX_HISTORY_MESSAGES).reverse().map((m) => ({ role: m.role as "user" | "assistant", content: m.content as string }));
+        // Scoped request: assistant answers from another property, from All properties or from before scoping are not shown to the rewrite (lib/chat/history.ts).
+        history = buildRewriteHistory((h.data ?? []) as HistoryRow[], { excludeId: turn.userMessageId, property, max: MAX_HISTORY_MESSAGES });
       }
     } catch { history = []; }
   }
@@ -121,7 +128,7 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
   // 7. Pipeline. Any exception becomes an error outcome; it is never turned into a not_covered answer.
   let outcome: PipelineOutcome;
   try {
-    outcome = await runPipelineWithDeadline({ question, history }, { supabase, embedder, model, verifier, limits: deps.limits, now: deps.now });
+    outcome = await runPipelineWithDeadline({ question, history, ...(isScopedProperty(property) ? { property } : {}) }, { supabase, embedder, model, verifier, limits: deps.limits, now: deps.now });
   } catch (e) {
     log("chat.pipeline_exception", { user_id: user.id, session_id: turn.sessionId, error: errLabel(e) });
     outcome = { kind: "error", stage: "verification", code: "exception", llmCalls: [] };
@@ -134,7 +141,7 @@ export async function handleChat(request: Request, deps: ChatDeps): Promise<Resp
     // messages.answer is returned to clients, so it is stored in the client-safe shape (no per-claim verification, so no verifier
     // reason). The full verification record, reasons included, goes only to citations.verification and llm_calls (A8).
     payload = { ...base, status: outcome.answer.status, content: renderPlainText(outcome.answer, outcome.context, { lowConfidence: outcome.lowConfidence }),
-      answer: toClientAnswer(outcome.answer), citations: buildCitations(outcome.answer), llm_calls: outcome.llmCalls,
+      answer: withScope(toClientAnswer(outcome.answer), property), citations: buildCitations(outcome.answer), llm_calls: outcome.llmCalls,
       verification_reasons: outcome.verificationReasons };
   } else {
     payload = { ...base, status: "error", content: GENERIC_ERROR, answer: null, citations: [], llm_calls: outcome.llmCalls };

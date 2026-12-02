@@ -22,6 +22,9 @@ export interface UiNotCovered {
 export interface UiAnswer {
   asks: { id: string; question_span: string }[]; asker_role_claim: boolean; claims: UiClaim[];
   relationships: UiRelationship[]; not_covered: UiNotCovered[]; status: AnswerStatus;
+  // The canonical property id the answer was generated under (set by the server only for a property-scoped answer). Absent = all properties
+  // or an answer stored before property scoping existed. Source cards use this, never the currently selected property.
+  property_scope?: string;
 }
 export interface UiCitation { section_id: string; section_key: string; kind: "claim" | "relationship" | "not_covered"; quote_fragments: string[]; ordinal: number }
 export interface UiMessage {
@@ -37,6 +40,8 @@ export interface SourceInfo {
   templates: { id: string; title: string; text: string }[];
   // current: the section is active; updated: superseded and an active section with the same key exists; removed: no active section with that key.
   currency: { state: "current" | "updated" | "removed"; current_section_id: string | null };
+  // Present only when the request carried a property: how the full section may be shown for that property (lib/rag/sourcescope.ts).
+  scope?: { property: string; expansion: "full" | "filtered" | "disabled"; hidden_rows: number };
 }
 
 // Runtime guard: the UI renders only a well-formed, server-verified answer; anything else becomes a generic error.
@@ -46,3 +51,19 @@ export function isUiAnswer(v: unknown): v is UiAnswer {
   return Array.isArray(a.asks) && Array.isArray(a.claims) && Array.isArray(a.relationships) && Array.isArray(a.not_covered)
     && typeof a.asker_role_claim === "boolean" && (a.status === "answered" || a.status === "partial" || a.status === "not_covered");
 }
+
+// ---- SOP Library (read-only): GET /api/sops and GET /api/sops/{docKey}. Everything comes from the stored corpus; nothing is generated. ----
+export type LibraryBadge = "shared" | "all_properties" | "property_specific" | "multi_property" | "mixed";
+export interface LibraryDoc {
+  doc_key: string; title: string; owner: string | null; last_reviewed: string | null; version: number; applies_to: string | null; section_count: number;
+}
+export interface LibrarySection {
+  id: string; section_key: string; part: number; depth: number; numbering: string | null; heading: string | null;
+  badge: LibraryBadge; badge_properties: string[];            // canonical property ids named by the section's heading (property-specific / multi-property)
+  mode: "full" | "filtered" | "disabled";                     // how much of the stored text may be shown for the requested property
+  hidden_rows: number;                                        // lines for other properties not shown (mode "filtered")
+  content_md: string | null;                                  // the stored text, unchanged lines only; null when mode is "disabled"
+}
+export interface LibraryDocument { document: LibraryDoc; property: string; hidden_sections: number; sections: LibrarySection[] }
+export interface LibraryHit { doc_key: string; doc_title: string; section_id: string | null; section_key: string | null; heading: string | null; hit_in: "title" | "heading" | "content"; snippet: string }
+export interface LibraryList { property: string; documents: (LibraryDoc & { matches?: number })[]; hits: LibraryHit[]; query: string | null; hidden_sections: number }

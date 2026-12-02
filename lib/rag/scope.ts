@@ -8,6 +8,9 @@ export interface PropertyScope { names: string[]; aliases: Record<string, string
 const ROW = /^\s*\|(.+)\|\s*$/;
 const cells = (line: string) => ROW.exec(line)?.[1].split("|").map((c) => c.replace(/[*_`]/g, "").trim()) ?? null;
 const isSeparator = (line: string) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(line);
+// The company name contains the first word of a property ("Harbor & Pine Stays" / "The Harbor Loft"): it is never a property mention.
+const COMPANY = /harbor\s*(?:&amp;|&|and)\s*pine(?:\s+stays)?/gi;
+export const maskCompanyName = (s: string) => s.replace(COMPANY, " ");
 const bounded = (phrase: string) => new RegExp(`(?<![a-z0-9])${phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+")}(?![a-z0-9])`);
 
 // Names appearing as the first cell of a data row under a "Property" header, in at least two distinct sections.
@@ -28,6 +31,12 @@ export function buildPropertyScope(sections: { section_key: string; embed_text: 
     }
   }
   const names = [...seen].filter(([, k]) => k.size >= 2).map(([n]) => n).sort();
+  return scopeFromNames(names);
+}
+
+// Aliases for a known list of (normalized) property names. Used by buildPropertyScope (names learned from the corpus) and by client-safe code that only
+// has the canonical list (lib/shared/properties.ts).
+export function scopeFromNames(names: string[]): PropertyScope {
   const aliases: Record<string, Set<string>> = {};
   const add = (alias: string, name: string) => { if (alias.length >= 4) (aliases[alias] ??= new Set()).add(name); };
   for (const n of names) {
@@ -50,6 +59,20 @@ export function buildPropertyScope(sections: { section_key: string; embed_text: 
       for (const sep of [" and ", "/", " / ", ", ", " or "]) { add(`${prefix} ${a1}${sep}${b1}`, x); add(`${prefix} ${a1}${sep}${b1}`, y); }
     }
   }
+  // Shorthand the SOPs use. "Bellview 1207": first word + the trailing number. "Riverside": the shared first word of a sibling group means the
+  // group ("each Riverside unit", "Riverside A & B", "Riverside A and B", "Riverside"); a bare group name can mean one or both units, so for
+  // property checks it counts as the whole group and never as evidence that one particular unit is meant.
+  for (const n of names) {
+    const w = n.split(" "); const noThe = w[0] === "the" ? w.slice(1) : w;
+    if (noThe.length >= 3 && /^\d+$/.test(noThe[noThe.length - 1])) add(`${noThe[0]} ${noThe[noThe.length - 1]}`, n);
+  }
+  for (const [prefix, members] of groups) {
+    if (members.length < 2) continue;
+    const short = prefix.split(" ")[0];
+    if (short.length < 6 || names.some((n) => !members.includes(n) && (n.split(" ")[0] === "the" ? n.split(" ")[1] : n.split(" ")[0]) === short)) continue;
+    for (const x of members) { add(short, x); add(`${short} ${x.slice(prefix.length + 1)}`, x); for (const y of members) { if (x === y) continue;
+      for (const sep of [" and ", "/", " / ", ", ", " or "]) { add(`${short} ${x.slice(prefix.length + 1)}${sep}${y.slice(prefix.length + 1)}`, x); add(`${short} ${x.slice(prefix.length + 1)}${sep}${y.slice(prefix.length + 1)}`, y); } } }
+  }
   // a distinctive first word that begins exactly one property ("bellview")
   const firstCount = new Map<string, number>();
   for (const n of names) { const w = (n.split(" ")[0] === "the" ? n.split(" ")[1] : n.split(" ")[0]) ?? ""; firstCount.set(w, (firstCount.get(w) ?? 0) + 1); }
@@ -60,7 +83,7 @@ export function buildPropertyScope(sections: { section_key: string; embed_text: 
 // Canonical property names mentioned in a text. The most specific alias wins: once "riverside duplex a" has matched, the shorter alias
 // "riverside duplex" is not also counted for the same words.
 export function propertiesMentioned(text: string, scope: PropertyScope): Set<string> {
-  let t = normalizeText(text);
+  let t = normalizeText(maskCompanyName(text));
   const out = new Set<string>();
   for (const alias of Object.keys(scope.aliases).sort((x, y) => y.length - x.length || x.localeCompare(y))) {
     const re = new RegExp(bounded(alias).source, "g");
@@ -84,7 +107,7 @@ export function isComparisonQuestion(question: string): boolean { return COMPARI
 const EXCEPTION_BEFORE = /(?:except|excluding|unlike|besides|other than|apart from|not at|not in|outside|rather than)\s+(?:the\s+)?$/;
 // Property names a text is ABOUT: parentheticals are removed, and a mention used as an exception is ignored.
 export function scopedMentions(text: string, scope: PropertyScope): Set<string> {
-  let t = normalizeText(text.replace(/\([^)]*\)/g, " "));
+  let t = normalizeText(maskCompanyName(text).replace(/\([^)]*\)/g, " "));
   const out = new Set<string>();
   for (const alias of Object.keys(scope.aliases).sort((x, y) => y.length - x.length || x.localeCompare(y))) {
     const re = new RegExp(bounded(alias).source, "g");
@@ -107,9 +130,12 @@ export function fragmentSubject(fragment: string): string {
 
 // A scope conflict: the question names at least one property and does not compare or enumerate, the claim is about at least one property
 // (its text, or the subject of its quote), and none is in common.
-export function propertyScopeConflict(question: string, claimText: string, fragments: string[], scope: PropertyScope): boolean {
-  if (!scope.names.length || isComparisonQuestion(question)) return false;
-  const asked = propertiesMentioned(question, scope);
+// `selected` is the property chosen in the interface (normalized corpus name). It IS the scope: a claim about other properties only is a
+// conflict even when the question compares or enumerates properties, and whatever properties the question names.
+export function propertyScopeConflict(question: string, claimText: string, fragments: string[], scope: PropertyScope, selected?: string | null): boolean {
+  if (!scope.names.length) return false;
+  if (!selected && isComparisonQuestion(question)) return false;
+  const asked = selected ? new Set([selected]) : propertiesMentioned(question, scope);
   if (!asked.size) return false;
   const about = scopedMentions(claimText, scope);
   for (const f of fragments) scopedMentions(fragmentSubject(f), scope).forEach((n) => about.add(n));

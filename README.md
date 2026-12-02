@@ -4,35 +4,128 @@ A secure internal SOP assistant for the fictional short-term-rental company Harb
 (`sops/`), cites the exact SOP and section for every claim, surfaces conflicts between SOPs instead of merging them, and abstains when the SOPs do not support an answer.
 The normative specification is `SPEC.md` (v1.1); `docs/DECISIONS.md` records every implementation decision, measured result and deviation.
 
+**The problem.** Operations staff answer guests from dozens of rules spread across SOPs that sometimes disagree. A chatbot that sounds confident but invents a fee, a time or an approver is worse than none.
+This project treats grounding as the product: nothing is shown until it has been checked against the SOP text, and "not covered" and "the SOPs conflict" are first-class answers.
+
 ## Status (read this first)
 | Area | State |
 | --- | --- |
-| Implementation against SPEC v1.1 | Complete and tested locally: ingestion, retrieval, grounded answers with deterministic verification, semantic entailment, one regeneration, follow-up query rewrite, cross-reference expansion, controlled tier 2, authentication, per-user history, admin area (upload, editor, versions, call log), rate limiting |
-| Local verification | `npm test` 61 files / 969 tests; local database and RLS suites 13 files / 88 passed, 1 skipped, 6 `todo`; typecheck, lint, production build, `validate-golden` and a bundle scan with synthetic canaries all clean (2 Dec 2026) |
-| Real-model evaluation | **Not run.** The harness, schedule, budget hard stops and holdout ledger exist and are tested offline; no answer-quality, citation-correctness or abstention metric has been measured against a real model. The only real-service result is the retrieval evaluation below (real embeddings, retrieval only) |
-| Deployment | **Not deployed yet.** There is no live URL and no demo credentials in this repository. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps |
+| Implementation against SPEC v1.1 | Complete and tested locally: ingestion, hybrid retrieval, grounded answers with deterministic verification, semantic entailment, one regeneration, follow-up query rewrite, cross-reference expansion, controlled tier 2, authentication, per-user history, admin area (upload, editor, versions, call log), rate limiting |
+| Additions after the spec baseline | Property-aware retrieval and source display, guest reply drafts, "Needs sign-off" notices, a redesigned interface (all described below) |
+| Offline verification | `npm test` (unit + UI): **77 files / 1,199 tests passing**, plus typecheck, lint and production build clean (latest run, after the additions above). The database/RLS suites were last run on 2 Dec 2026 (13 files: 88 passed, 1 skipped, 6 `todo`) and have **not** been re-run since the property-scoping work |
+| Real-model results | Two **20-question development-project pilots** with real models exist (summary below). They were run on 2 Dec 2026, before property scoping, guest drafts and sign-off notices, and before the last round of fixes; **none of those later changes has been run against a real model** |
+| Deployment | **Not deployed.** There is no live URL and no demo credentials in this repository. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps |
+
+## Key capabilities
+- **SOP-grounded conversational assistant.** Per-user chat history, follow-up questions (a retrieval-only query rewrite), structured answers with `answered` / `partial` / `not_covered` status computed by the server.
+- **Hybrid retrieval.** Vector search (pgvector, `text-embedding-3-small`) and an OR keyword arm fused with reciprocal rank fusion (k = 60) inside one SQL function, `hybrid_search`; a confidence gate abstains without calling a model; one level of cross-reference expansion; a controlled full-corpus "tier 2" for a total verification failure or a suspected retrieval miss. There is **no separate reranking model**: ordering is the RRF score.
+- **Claim-level verification and citations.** The model must return strict structured claims; each is checked deterministically (D1 handle, D2 line-bounded verbatim quote with complete table rows and headers, D3 numbers, D4 authority actor, D5 structure, D6 property scope) and then semantically by a verifier model (supported / partial / unsupported, and whether it answers the ask). Failed claims are dropped, never shown. Citations are chips linked to source cards (SOP title, section path, owner, last-reviewed date, verified quote, full section on demand, and an "updated since" notice when a section was superseded).
+- **Conflicts are disclosed, not resolved.** Contradictions and ambiguities between sections are shown side by side with both quotes and an escalate-to-owners recommendation.
+- **Property-aware retrieval and source display.** A property selector (the five properties the SOPs list) limits retrieval, claim checks and source cards to that property plus shared content. See [Property scoping](#property-scoping) for what it does and does not guarantee.
+- **Guest reply drafts.** Under a verified answer, an optional editable draft built only from the verified claim texts (verbatim) between placeholder greeting and sign-off, with a copy action. A draft never carries another property's rule: a claim is kept only when it is demonstrably safe for the answer's stored property (or, for All properties, names no property and is not property-dependent), otherwise it is omitted unedited and staff are told to review the source. No draft is offered for not-covered or conflicting answers; partial or approval-gated answers carry explicit `[Not covered…]` / `[Needs approval from …]` placeholders.
+- **"Needs sign-off" notices.** A restrained notice near the top of an answer, taken only from verified structured fields: *Approval required* (a verified authority claim and its actor), *Conflicting SOPs* (a contradiction, with the SOP owners) and *Escalation required* (an ambiguity). Ordinary informational answers never show it; nothing is inferred from answer wording.
+- **SOP Library.** A read-only place to browse, search and read the active SOPs without asking the assistant: documents listed from stored metadata, search over titles, headings and text, the stored text with headings, lists and tables preserved, a property filter that follows the same applicability and source-filtering rules as source cards (sections for other properties hidden, rows for other properties removed line by line, unseparable sections withheld with an explanation), and "Ask about this SOP" / "Ask about this section" links that pre-fill the chat question (never sent automatically, so the normal retrieval, generation and verification pipeline answers it). Sidebar link and routes: `/library`, `/library/<doc>`.
+- **Admin area.** Upload and edit SOPs with versioning and diff preview, version history and revert, and an LLM call log (admin only).
 
 ## Architecture
-Next.js 16 (App Router, `proxy.ts`), TypeScript, Tailwind; Supabase (Postgres, pgvector, Auth, Row Level Security); OpenAI (`text-embedding-3-small`, one chat model, one verifier-class model).
-Request flow for `POST /api/chat`: authenticate, validate, rate limit, `start_turn` -> rewrite (follow-ups only) -> embed -> hybrid search (vector + OR keyword arm, reciprocal rank fusion k = 60)
--> confidence gate (low confidence abstains and calls no model) -> cross-reference expansion -> answer (strict structured output) -> deterministic checks D1 to D5 (handle, line-bounded quote,
-numbers, authority actor, structure) -> semantic entailment by the verifier model -> at most one regeneration -> controlled tier 2 over the full corpus (only for a total verification failure
-or a suspected retrieval miss) -> server-computed status -> `finish_turn`. Nothing is shown before it is verified; every displayed fact is a verified claim, a verbatim quote or a fixed string.
-Infrastructure failures (including any entailment failure) are error turns, never abstentions. Code layout: `lib/rag` (pipeline), `lib/ingest`, `lib/chat`, `lib/admin`, `lib/eval` (evaluation harness), `app` and `components` (UI and API), `supabase/migrations`, `tests`, `eval`, `scripts`.
+```mermaid
+flowchart LR
+  Q["Staff question<br/>+ property (optional)"] --> API["POST /api/chat<br/>auth, validate, rate limit,<br/>start_turn"]
+  API --> RW["Rewrite<br/>(follow-ups only)"]
+  RW --> EMB["Embed query"]
+  EMB --> HS["hybrid_search<br/>vector + keyword, RRF"]
+  HS --> F["Property filter<br/>(headings-based eligibility,<br/>adaptive candidate count)"]
+  F --> G{"Confidence<br/>gate"}
+  G -- low --> ABS["Abstain<br/>(no model call)"]
+  G -- ok --> X["Cross-reference<br/>expansion"]
+  X --> GEN["Answer generation<br/>(strict schema)"]
+  GEN --> V1["Deterministic checks<br/>D1-D6"]
+  V1 --> V2["Semantic entailment<br/>(verifier model)"]
+  V2 --> RG["At most one<br/>regeneration"]
+  RG --> T2["Tier 2 (full corpus)<br/>only on total failure"]
+  T2 --> ST["Server status +<br/>finish_turn"]
+  RG --> ST
+  ST --> R["Response: verified answer,<br/>citations, source cards,<br/>sign-off, optional draft"]
+```
+
+### Request lifecycle
+1. **Question and property.** The UI sends `{ question, session_id, property? }`. `property` is a canonical id validated server-side (an unknown value is a 400); the default is all properties and the request is then identical to the pre-scoping one.
+2. **Auth and admission.** `requireUser` (server-confirmed `getUser`), zod validation and size limits, per-user and global rate limits, then `start_turn` records the user message.
+3. **Retrieval.** Follow-ups are rewritten into a standalone query (retrieval only; displayed spans always come from the original question). The query is embedded and `hybrid_search` returns the fused candidates.
+4. **Property filtering (when a property is selected).** Section applicability is computed from the corpus's own headings (no ids hard-coded). `hybrid_search` has no property filter, so the candidate lists are lengthened by the number of ineligible sections, ineligible sections are removed, and ranking, scores and the final limit of 12 are unchanged. Cross-reference expansion and tier 2 use the same eligibility, and the confidence gate sees only eligible rows.
+5. **Generation.** One strict-structured-output call over the eligible sections (opaque handles). The model's schema and the server's verified-answer schema are separate; `unverified` is server-generated only.
+6. **Verification.** Deterministic checks D1–D6 (D6 also reads three written value patterns per line so one property's value is not attributed to another), then semantic entailment, then at most one regeneration with feedback. The same eligible evidence map is used for every step, so an excluded section cannot re-enter.
+7. **Response.** Status is computed by the server; the answer, citations and its stored `property_scope` are persisted with `finish_turn`. The UI renders only verified fields. Source cards request sections with the answer's stored property (never the current selector) and show full, filtered or disabled views.
+
+Infrastructure failures (including any entailment failure) are error turns, never abstentions. Code layout: `lib/rag` (pipeline, verification, applicability), `lib/ingest`, `lib/chat`, `lib/admin`, `lib/eval` (evaluation harness), `lib/shared` (client-safe types, properties, guest reply and sign-off logic), `app` and `components` (UI and API routes), `supabase/migrations`, `tests`, `eval`, `scripts`.
+
+## Technology and key decisions
+Next.js 16 (App Router, `proxy.ts`), React 19, TypeScript, Tailwind CSS 4, zod; Supabase (Postgres, pgvector, Auth, Row Level Security); OpenAI (`text-embedding-3-small`, one chat model, one verifier-class model); vitest and Testing Library; one WebGL effect (React Bits Aurora, vendored under `components/react-bits/`, free MIT + Commons Clause, no extra dependency).
+- **Verification before display.** Every shown fact is a verified claim, a verbatim quote or a fixed string; the model cannot emit `unverified`, source references or question wording.
+- **Retrieval and generation in the application, search in SQL.** Fusion happens in one `SECURITY INVOKER` function so Row Level Security applies to search.
+- **Writes only through functions.** Clients cannot insert; chat and ingestion writes go through `start_turn` / `finish_turn` / `apply_ingestion` (service role, ownership re-checked inside).
+- **Server-side scoping, never the client or the model.** The model never decides which property's sections are relevant.
+- **Deterministic first, model second.** Cheap exact checks run before any verifier call; the verifier cannot rescue a claim that failed a quote check.
+- **Specification discipline.** SPEC v1.1 is frozen; deviations and measured results are recorded in `docs/DECISIONS.md`.
+
+## Security
+- **Database.** Row Level Security is on for every table. `anon` has no privilege on anything. `authenticated` can only `select` SOP data, profiles and its own chat data, `delete` its own sessions and `update` the title of its own sessions; it has no insert on any table. `audit_privileges()` reports any deviation and is part of `check-index`. Default privileges are revoked so no future object is exposed implicitly.
+- **Verification-reasons privacy.** The verifier's free-text reasons are internal: stored only in `verification_reasons` (RLS on, no policy, service role only). `citations.verification` and `llm_calls.retrieval` hold only enums, booleans and counts, and every API response goes through an allowlist (`lib/chat/sanitize.ts`).
+- **Application.** `requireUser` on every API route, `requireAdmin` on admin routes; no public sign-up; zod validation and size limits; the secret-key client is `server-only` and imported by a fixed set of modules (a test fails otherwise); safe Markdown rendering; fixed security headers; distributed rate limiting; prompt-injection defenses (tags neutralized, data-only payloads, strict schemas); a bundle scan checks client output for secret values and key shapes.
+- **Property scoping is not an access boundary.** Any signed-in user can read every active SOP (that is what RLS allows); the property selector is a relevance and display control.
+- **Test safety.** Database test projects refuse any target that is not the local stack or one explicitly configured development project, and never production.
+
+## Property scoping
+Full rules, counts and evidence: [`docs/PROPERTY_SCOPING.md`](docs/PROPERTY_SCOPING.md).
+- **How applicability is established.** From headings only: 5 sections are property-specific, 1 is multi-property (Riverside Duplex A and B), 2 state they are global, and 91 are unstated. Of those 91, 72 name no property (treated as shared, not confirmed global) and 19 mention properties inside tables or clauses.
+- **What is enforced.** Retrieval, expansion and tier 2 exclude ineligible sections; claim checks drop values that belong only to other properties (for the patterns in SOP10#5, SOP02#5.2, SOP02#2 and SOP02#4.1); source cards show unfiltered text only when nothing concerns other properties, filter whole rows or bullets (every kept line is byte-identical to the SOP), or disable the full-section view and keep the verified quote.
+- **Property isolation is NOT complete.** The 19 mixed sections reach the model for every property. Implicit exclusions are not enforced (for example Bellview's building-provided internet versus the provider-outage rows in SOP04#4, or pet rules shown for pet-free properties). Relationships and not-covered items are not property-checked, and the generation and verifier prompts do not know the selected property. A question about a different property is answered from shared sections under the "Answering for" label. `/api/sources` without a property still returns full sections to any signed-in user.
+- **Untested against real services.** Property scoping, the adjusted candidate counts and the scoped source calls have been tested only with scripted models, fakes and the real parsed corpus.
+
+## Evaluation
+**Offline (no real service).** Unit and UI tests run the real parser, chunker, verification code and SOP text with scripted models; the golden set and injection variants are validated against the real SOPs (`npm run validate-golden`); the A12 evaluation harness (`lib/eval`, `eval/run.ts`: fixed schedule, hash-chained ledger, hard budget stops, holdout rule) is tested offline. A 120-case evaluation dataset (`eval/rag-dataset/`, v1.2 freeze candidate) exists; **the full 120-case evaluation has not been run.**
+
+**Real services, retrieval only (1 Dec 2026, development corpus, real `text-embedding-3-small` query embeddings).** 30 golden questions (22 non-holdout, 8 holdout), 10 SOPs / 99 sections. Full output: `eval/results/retrieval.md`.
+
+| A6 gate (non-holdout) | Target | Measured |
+| --- | --- | --- |
+| Keyword (OR) recall@20 | >= 0.90 | 0.975 |
+| Hybrid recall@12, answerable | >= 0.95 | 1.000 |
+| Confidence gate fires on an answerable case | never | 0 of 17 |
+
+Hybrid doc-precision@5 is 0.710 (reported, target 0.50). This measures retrieval only, on direct retrieval before cross-reference expansion existed, with 30 questions.
+
+**Real models, end to end: two 20-question pilots (2 Dec 2026).** The real application ran locally against the **development** project (chat and verifier `gpt-5.4-mini`, verifier effort `none`, embeddings `text-embedding-3-small`), one run per case, judged by the same assistant that wrote the dataset: functional evidence, not statistically reliable rates. Reports: `eval/rag-dataset/PILOT_RESULTS.md` and `PILOT_RESULTS_V2.md`; fixes in `FUNCTIONAL_COMPLETION_REPORT.md`.
+
+| Measure | Pilot 1 | Pilot 2 (after five fixes) |
+| --- | --- | --- |
+| PASS / PASS* / FAIL / not assessed | 8 / 7 / 5 / 0 | 11 / 5 / 3 / 1 |
+| Strict pass (PASS only) | 8/20 | 11/20 |
+| Unsupported questions correctly abstained | 3/3 | 3/3 |
+| False abstentions | 1 | 0 |
+| Invented facts found | 0 | 0 |
+| Conflict disclosure (G14, G15) | 0/2 | 1/2 |
+| Latency, mean / p95 (successful requests) | 11.8 s / 25.8 s | 14.4 s / 24.1 s |
+
+One Pilot 2 request timed out with no response (NUM-006) and was not assessed. Pass* means every ask was answered correctly and grounded but a dataset-required fact or citation was missing. Further fixes were made after Pilot 2 and are covered by offline tests only. **Not measured with a real model:** the changes after Pilot 2, property-scoped answers, guest drafts, sign-off notices, cross-reference expansion and tier 2, and holdout cases.
+
+Model smoke checks (`npm run model-smoke`, `npm run verifier-smoke`, 2 requests each) confirmed the chosen model accepts the request shape (temperature 0, strict schema, reasoning effort `none`); the chat model choice is **provisional**.
+
+## Known limitations
+- Property isolation is partial (see above). Real-model behavior for scoped answers is unknown.
+- Real-service behavior of the latest changes (property-scoped sources, adaptive candidate counts) has not been exercised; migrations for production were never confirmed.
+- Conflict disclosure and completeness depend on the model; conflicts are reported when the model reports them and the verifier accepts them (G15 was still missed in Pilot 2). Probes that ask the model to look again only offer; the model decides.
+- Guest reply drafts use the verifier-approved claim wording written for staff, so they can read stiffly and must be reviewed before sending; "needs sign-off" covers only structured approval, conflict and ambiguity signals, not escalations stated inside ordinary procedure sentences.
+- No streaming (the UI shows timer-driven progress); English-only full-text search; 30 golden questions; duplicate-turn protection is application-level and can race across tabs; sign-up is disabled (seeded accounts only).
+- The Access Sheet, contact sheet and other external resources named in the SOPs are absent by design and are never invented.
+- Latency is 10 to 30 seconds per answer in the pilots (several model calls per question).
 
 ## Setup
 (Throughout the docs, `hp-dev` and `hp-prod` name the development and production Supabase projects used while building this; the local Docker stack is separate.)
 
 1. `npm install` (Node 20.9 or newer).
 2. Create a Supabase project. Settings > API Keys: a publishable key and a secret key.
-3. Apply **all five migrations, in this order** (Supabase SQL editor or `supabase db push`):
-   1. `supabase/migrations/20261201000001_security_defaults.sql`: extension schema, default-privilege revocations
-   2. `supabase/migrations/20261201000002_schema.sql`: tables, constraints, indexes
-   3. `supabase/migrations/20261201000003_functions.sql`: `is_admin`, `handle_new_user`, `hybrid_search`, `apply_ingestion`, `start_turn`, `finish_turn`, `rate_limit_hit`, `audit_privileges`
-   4. `supabase/migrations/20261201000004_grants_rls.sql`: grants and Row Level Security policies
-   5. `supabase/migrations/20261202000001_verification_reasons.sql`: the private, server-only `verification_reasons` table; updates `finish_turn` and `audit_privileges`
-
-   Then `select * from public.audit_privileges();` must return no rows.
+3. Apply **all five migrations, in this order** (Supabase SQL editor or `supabase db push`): `20261201000001_security_defaults.sql`, `20261201000002_schema.sql`, `20261201000003_functions.sql`, `20261201000004_grants_rls.sql`, `20261202000001_verification_reasons.sql` (all under `supabase/migrations/`). Then `select * from public.audit_privileges();` must return no rows.
 4. Auth settings: disable sign-ups and email confirmation; set the Site URL to the app URL (there is no OAuth or email callback route).
 5. Copy `.env.example` to `.env.local` and fill it in (git-ignored; never commit values). Scripts load `.env.local` (or `--env-path=<file>`); values are never printed. `.env.example` is refused as a source.
 6. `npm run seed-users` creates the admin, demo-a and demo-b accounts (and an eval account outside production) from `SEED_*_EMAIL`. Passwords are generated, written to a private mode-600 file outside the repository, and never printed; `--rotate` issues new ones.
@@ -45,116 +138,52 @@ Infrastructure failures (including any entailment failure) are error turns, neve
 - Runtime: `APP_ENV` (development, eval or production), `CRON_SECRET`, `APP_URL`, `RETRIEVAL_MIN_SIM`, `RETRIEVAL_ABSTAIN_MAX_LEXCOV`, `TIER2_BAND_MAX_SIM`, `TIER2_MAX_TOKENS`, `RATE_LIMIT_*`
 - Local tooling and tests only (never in a hosting environment): `OPENAI_BASE_URL`, `PROD_SUPABASE_URL`, `PROD_PROJECT_REF`, `HP_DEV_PROJECT_REF`, `DEMO_A_*`, `DEMO_B_*`, `SEED_*`, `EVAL_*` (account, budget caps, prices), `PG*`, `TEST_*`
 
-## Security
-- **Database.** Row Level Security is on for every table. `anon` has no privilege on anything. `authenticated` can only `select` SOP data, profiles and its own chat data, `delete` its own sessions and `update` the title of its own sessions; it has no insert on any table. Chat writes go only through `start_turn` / `finish_turn` (service role, ownership re-checked inside), ingestion only through `apply_ingestion`, rate limiting through `rate_limit_hit`. `audit_privileges()` reports any deviation and is part of `check-index`. Default privileges are revoked so no future object is exposed implicitly.
-- **Verification-reasons privacy.** The verifier's free-text reasons are internal. They are stored only in `verification_reasons`: RLS on, no policy, no privilege for `anon` or `authenticated`, service role only (tests prove direct PostgREST access is denied for the owner, other users and anonymous). `citations.verification` and `llm_calls.retrieval` hold only enums, booleans and counts, and every API response goes through an allowlist (`lib/chat/sanitize.ts`).
-- **Application.** `requireUser` (server-confirmed `getUser`) on every API route, `requireAdmin` on admin routes; no public sign-up; zod validation and size limits; the secret-key client is `server-only` and imported only by a fixed set of modules (a test fails otherwise); safe Markdown rendering; fixed security headers; distributed rate limiting (per user per minute and hour, global per hour, admin commits); prompt-injection defenses (tags neutralized, data-only payloads, strict schemas); the bundle scan checks client output for configured secret values and key shapes.
-- **Test safety.** Database test projects refuse any target that is not the local stack or one explicitly configured development project, and never production; fixtures never go to production.
-
-## Tests
-`npm test` (unit and UI), `npm run typecheck`, `npm run lint`, `npm run build`, `npm run validate-golden` (golden set and injection variants against the real SOPs), `npm run scan-bundle` after a build.
-Verified locally on 2 Dec 2026: 61 files / 969 tests; local database suites (`npm run test:db:local` against the isolated Docker stack in `scripts/local-stack.sh`) 13 files / 88 passed, 1 skipped, 6 `todo`; `scan-bundle` clean in weak mode (key shapes) and in full mode with four synthetic canary values, with a planted canary detected.
-The details below describe how the database tests are split.
-
-- `npm test`: unit tests (chunker snapshots on the real SOPs, import guard).
-- **Database security tests are split by whether they create fixtures** (the split is enforced, not just documented):
-  - `npm run test:rls` (`tests/rls/`): **fixture-independent**. Safe against hp-dev and the local stack. It creates no SOP documents, sections, citations, ingestion runs or fixtures: its
-    service-role client is wrapped (`tests/rls/ledger.ts`) and throws on any such write, on `apply_ingestion` and on `finish_turn` with citations. Its only side effect is one chat session per
-    test user titled `RLS-PROBE-<id>` (plus a throwaway one), deleted in `afterAll` (cascade removes messages and llm_calls). Properties that need a fixture appear as explicit `it.todo`
-    entries (reported as TODO, never as a pass).
-  - `npm run test:rls:local` (`tests/rls-local/`) and `npm run test:integration`: **fixture-dependent** (reserved SOP97/SOP98, superseded versions, forged citations, ingestion). **Local stack only**:
-    `tests/guard/local-only.ts` refuses every remote target, hp-dev included. `npm run test:db:local` runs all three.
-  - Remote run needs NEXT_PUBLIC_SUPABASE_URL, the publishable and secret keys, DEMO_A_EMAIL/PASSWORD, DEMO_B_EMAIL/PASSWORD, `HP_DEV_PROJECT_REF` and `PROD_SUPABASE_URL`. The suite uses the publishable key and
-    real signed-in users; the secret key only starts and finishes chat turns and cleans up. Export the demo credentials from the private credentials file into the process environment (never on a command line).
-  - **Production guard (no override exists):** every database test project refuses to start unless the target is positively identified as the local stack (loopback URL and TEST_JWT_SECRET) or exactly
-    `https://<HP_DEV_PROJECT_REF>.supabase.co` with PROD_SUPABASE_URL configured and different. It refuses a production URL or reference, APP_ENV=production, missing or conflicting configuration, and demo
-    credentials not issued by the hp-dev project. Fixtures can never be fully removed (superseded versions are kept), so running fixture tests against hp-prod would permanently break `check-index` there.
-- After `next build`: `npm run scan-bundle` (fails on configured secret values or key-shaped strings in client output;
-  the Supabase SDK's own `sb_secret_` prefix literal is reported as informational only).
-- `npm run retrieval-eval`: A6 retrieval validation (real embeddings, needs OPENAI_API_KEY; writes eval/results/retrieval.md).
-  `-- --fake-embeddings` is a local plumbing run: only keyword-arm numbers are meaningful.
-
-### Retrieval evaluation (real embeddings, 1 Dec 2026)
-`npm run retrieval-eval` ran the 30 golden questions (22 non-holdout, 8 holdout) against the real development corpus (10 SOPs, 99 sections) with real
-`text-embedding-3-small` query embeddings. Full results: `eval/results/retrieval.md` and `.json`. All three A6 gates passed (non-holdout):
-
-| A6 gate | Target | Measured |
+## Scripts and tests
+| Command | Purpose | Needs a service? |
 | --- | --- | --- |
-| Keyword (OR) recall@20 | >= 0.90 | 0.975 (AND form, for the record: 0.292) |
-| Hybrid recall@12, answerable | >= 0.95 | 1.000 |
-| Confidence gate fires on an answerable case | never | 0 of 17 (0 of 23 including holdout) |
+| `npm run dev` / `build` / `start` | Run, build, serve | Supabase + OpenAI at runtime |
+| `npm test` | Unit and UI tests (vitest) | No |
+| `npm run typecheck` / `npm run lint` | `tsc --noEmit` / ESLint | No |
+| `npm run validate-golden` | Golden set and injection variants against the real SOPs | No |
+| `npm run scan-bundle` | After a build: client output must hold no secret values or key shapes (the SDK's own `sb_secret_` literal is informational) | No |
+| `npm run test:db:local` | RLS, fixture and ingestion suites on the isolated Docker stack (`scripts/local-stack.sh`) | Local Docker only |
+| `npm run test:rls` | Fixture-independent RLS suite (local stack or the configured dev project) | Dev project optional |
+| `npm run ingest`, `check-index`, `seed-users` | Ingestion, index and privilege audit, account seeding | Supabase (+ OpenAI for ingest) |
+| `npm run retrieval-eval` | A6 retrieval evaluation (`-- --fake-embeddings` is a plumbing run only) | OpenAI + Supabase |
+| `npm run model-smoke`, `verifier-smoke`, `golden-smoke` | Real-API smoke tools (a few requests each) | OpenAI / a deployed target |
+| `npm run eval`, `eval-sweep`, `eval-lifecycle`, `eval-rewrite-smoke` | Evaluation harness with a fixed schedule, ledger and hard stops | Real models for `eval` |
 
-Hybrid doc-precision@5 is 0.710 (target 0.50, reported). In a separate read-only diagnostic run (scratch output, not committed), recall@12 was 1.000 for hybrid against 0.983 vector-only and
-0.975 keyword-only (non-holdout), and hybrid MRR was 0.950. The gate at the default thresholds stopped one of the seven abstention cases (G28); the
-rest pass the gate and depend on the model.
+Database test safety: projects that create fixtures refuse every remote target; remote-safe tests refuse production and anything not positively identified. Local browser verification without credentials: start the local stack, run `node scripts/dev-e2e/server.mjs` (mock auth gateway and scripted fake OpenAI), build against the loopback URLs and sign in with the fake credentials defined there; this does not verify Supabase or OpenAI.
 
-What this does **not** show: it measures retrieval only. It does not establish answer correctness, citation correctness or end-to-end abstention
-reliability (generation and verification have not been evaluated against real models). The numbers above were measured on direct retrieval, before
-cross-reference expansion (A6 step 5, now implemented) existed; expansion and tier 2 have no real-embedding evaluation yet.
-Thirty questions is a small sample and some expected sections sit close to the top-12 cut-off, so treat these numbers as a check that retrieval
-works on this corpus, not as a guarantee of production performance.
+## API
+All routes require a signed-in user (`requireUser`); otherwise `401 {"error":"unauthorized"}`. Errors are `{ "error": "<code>", "message": "<fixed text>" }` with no stack traces, provider text, prompts or secrets; responses are `Cache-Control: no-store`.
 
-## Evaluation
-SPEC A12 evaluation is implemented as a harness with a fixed, approved schedule and hard stops (`lib/eval`, `eval/run.ts`, `docs/DECISIONS.md` "Evaluation tooling"): baseline 66 question-runs (3 x the 22 non-holdout cases), iteration at most 66, an offline threshold sweep, a final evaluation of 90 (the only phase that includes the 8 holdout cases, run once), and 12 injection-variant runs; at most 234 question-runs, 702 model calls and 8 model calls per question-run, 236 embedding requests, plus operator-supplied token and spend caps. An append-only, hash-chained ledger enforces the quotas and the holdout rule; an offline preflight validates every setting before any network use. **None of this has been run against a real model**, so there are no answer-quality results to report.
+`POST /api/chat` (`maxDuration = 120`, 90 s pipeline deadline). Body `{ "question": string (1-2000 chars), "session_id"?: uuid | null, "property"?: "harbor-loft" | "oak-street-cottage" | "bellview-tower-1207" | "riverside-duplex-a" | "riverside-duplex-b" | "all" }`, `Content-Type: application/json`, at most 16 KB, unknown keys rejected.
+- 200 `{ session_id, user_message_id, message: { id, role: "assistant", status, content, answer, citations[] } }`. `answer` is the verified structured answer (client-safe fields; `property_scope` is present only for a scoped answer), `citations[]` are `{ section_id, section_key, kind, quote_fragments, ordinal }`. No verification record or verifier reason is returned.
+- 400 `invalid_json` / `invalid_request`, 413, 415; 404 `session_not_found` (also another user's session); 409 `turn_in_progress`; 429 `rate_limited` + `Retry-After`; 502 `upstream_error` and 504 `timeout` (an error message was persisted); 500 `internal_error`; 503 `service_unavailable`.
 
-## Chat and verifier model (provisional)
-Configuration chosen for delivery: `OPENAI_CHAT_MODEL=gpt-5.4-mini`, `OPENAI_VERIFIER_MODEL=gpt-5.4-mini`, `OPENAI_VERIFIER_REASONING_EFFORT=none`; the chat temperature stays at its default of 0 (`OPENAI_CHAT_TEMPERATURE` unset). This choice is provisional and real-model answer quality has **not** been established.
-- **Verifier smoke** (`npm run verifier-smoke`, 2 requests): `gpt-5.4-mini` accepted Chat Completions, temperature 0, strict JSON schema output and reasoning effort `none`, and returned the expected verdicts for the two-claim probe.
-- **Chat smoke** (`npm run model-smoke -- --model=gpt-5.4-mini --max-calls=2`, 2 requests): the model accepted Chat Completions, temperature 0 and the strict schema, and both responses parsed and finished without truncation. The first case ("normal") failed deterministic verification: its table-row claim lacked the table's header row (`d2:table_header_missing`), the claim was dropped and the status was `not_covered`. The second case ("partial") correctly identified that the SOPs give no nightly rate, but the model also produced an unsupported absence claim that passed the deterministic checks; the semantic entailment step, which should drop such a claim, is not exercised by this smoke.
-- **What this does not show:** the production pipeline would regenerate once (with feedback) when an ask loses all its claims, and would run entailment on every attempt. Both paths are covered by scripted tests, but neither has been validated against a real model, and no real-model evaluation has been run (see Evaluation above). The rate of table-header failures and the verifier's accuracy on SOP content are unmeasured.
+`GET /api/sessions`, `GET|PATCH|DELETE /api/sessions/{id}` (own sessions only; a malformed, missing or another user's id is `404`).
+`GET /api/sops[?q=<text>][&property=<id>]` returns the SOP Library: the active documents with stored metadata (`doc_key`, `title`, `owner`, `last_reviewed`, `version`, `applies_to`, `section_count`) and, with `q` (at most 100 characters), the matches in titles, headings and the text that may be shown for the selected property, as verbatim excerpts. `GET /api/sops/{docKey}[?property=<id>]` returns one SOP's stored sections in order (`heading`, `badge`, and `mode`: `full`, `filtered` with `hidden_rows`, or `disabled` with no text). Both are read-only (GET only), require a signed-in user, run under RLS and return a fixed message on errors. Like `/api/sources`, they are a display filter, not access control.
+`GET /api/sources?ids=<uuid>,...[&property=<id>]` (at most 50) returns the source-card data (document metadata, heading path, section text, templates, currency, and, with `property`, a `scope` object: `full`, `filtered` or `disabled`). Read-only and user-scoped (RLS).
 
-## Deployment
-Not deployed yet. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps (Supabase production project, migrations, ingestion, account seeding, Vercel environment variables, live-URL verification) and `docs/DEMO_SCRIPT.md` a three-minute demo that runs locally with scripted services.
+## Screenshots
+Captured from the running application (`next build` + `next start`, signed in with an existing development test account), at 1440×900 (desktop) and 390×844 (mobile). The account address is masked in the images. Nothing was sent to a model for these captures: the conversations shown are **stored answers produced by the 2 Dec 2026 real-model development pilots**, re-opened read-only. They were generated before property scoping, guest drafts and sign-off notices existed, so they carry no stored property (scope "All properties"); the guest reply draft and the "Needs sign-off" notice are computed in the browser from the stored verified answer. Files are in [`docs/screenshots/`](docs/screenshots/).
 
-## Known limitations
-After the 20-question pilot (see `FUNCTIONAL_COMPLETION_REPORT.md`) the pipeline completes a complete table row's header from the source, keeps a conflict relationship when the claims behind it verified, probes once for a competing section that names a different actor, accepts a supported correction of a value the question asserts, and drops a claim about a different property than the one asked. These fixes are covered by offline scripted tests only; they have not been re-run against the real models.
+| View | Desktop | Mobile |
+| --- | --- | --- |
+| **Sign-in** | ![Sign-in, desktop](docs/screenshots/01-login-desktop.png) | ![Sign-in, mobile](docs/screenshots/01-login-mobile.png) |
+| **Welcome / empty state** (rainforest atmosphere, suggested questions, floating composer) | ![Empty state, desktop](docs/screenshots/02-empty-state-desktop.png) | ![Empty state, mobile](docs/screenshots/02-empty-state-mobile.png) |
+| **Property selector** (Oak Street Cottage selected; the composer shows "Answering for") | ![Property selector, desktop](docs/screenshots/03-property-selector-desktop.png) | ![Property selector, mobile](docs/screenshots/03-property-selector-mobile.png) |
+| **Grounded answer with citations and source cards** | ![Answer with citations, desktop](docs/screenshots/05-answer-citations-sources-desktop.png) | ![Answer with citations, mobile](docs/screenshots/05-answer-citations-sources-mobile.png) |
+| **Expanded source section** (unfiltered: this stored answer predates property scoping) | ![Expanded source, desktop](docs/screenshots/06-source-section-expanded-desktop.png) | ![Expanded source, mobile](docs/screenshots/06-source-section-expanded-mobile.png) |
+| **Optional guest reply draft** | ![Guest reply draft, desktop](docs/screenshots/07-guest-reply-draft-desktop.png) | ![Guest reply draft, mobile](docs/screenshots/07-guest-reply-draft-mobile.png) |
+| **"Needs sign-off"** (conflict and approval) above the conflict block | ![Needs sign-off, desktop](docs/screenshots/08-needs-signoff-conflict-desktop.png) | ![Needs sign-off, mobile](docs/screenshots/08-needs-signoff-conflict-mobile.png) |
+| **Conversation drawer** (mobile) | | ![Conversation drawer, mobile](docs/screenshots/04-conversations-drawer-mobile.png) |
 
-No streaming (the UI shows timer-driven progress steps); English-only full-text search; small evaluation sample (30 golden questions); LLM variance; the Access Sheet, contact sheet and other external resources named in the SOPs are absent by design and are never invented; duplicate-turn protection is application-level and can race across tabs; semantic entailment and conflict classification depend on the verifier model and are unproven against a real one; sign-up is disabled (seeded accounts only).
+Partial answer with explicit placeholders in the draft (`[Needs approval from …]`, `[Not covered by the SOPs: …]`): ![Partial draft, desktop](docs/screenshots/07b-guest-reply-draft-partial-desktop.png)
 
-## API (M1 task 8)
-All routes require a signed-in user (`requireUser`, server-confirmed `getUser`); otherwise `401 {"error":"unauthorized"}`.
-Errors are `{ "error": "<code>", "message": "<fixed text>" }` and never contain stack traces, provider text, prompts, raw model
-output or secrets. Responses are `Cache-Control: no-store`.
+**Not shown:** a source section filtered for a selected property. That view appears only for an answer generated under a selected property (the property is stored with the answer), and producing one needs a new model-backed answer, which was not run for these captures. It is covered by tests (`tests/ui/source-scope.test.tsx`, `tests/unit/property-hardening.test.ts`).
+The older images in `docs/ui-walkthrough/` predate the current interface. The guest-reply captures were taken before the property-safety rule for drafts: the "only one car per booking" draft comes from a Bellview-specific section and would now be withheld for an All-properties answer.
 
-`POST /api/chat` (`maxDuration = 120`, 90 s pipeline deadline). Body `{ "question": string (1-2000 chars), "session_id"?: uuid | null }`,
-`Content-Type: application/json`, at most 16 KB, unknown keys rejected.
-- 200 `{ session_id, user_message_id, message: { id, role: "assistant", status: "answered" | "partial" | "not_covered", content, answer, citations[] } }`.
-  `answer` is the verified structured answer (client-safe fields only), `citations[]` are `{ section_id, section_key, kind, quote_fragments, ordinal }`. No verification record or verifier reason is ever returned.
-- 400 `invalid_json` / `invalid_request` (field paths only), 413 `payload_too_large`, 415 `unsupported_media_type`.
-- 404 `session_not_found` (also for another user's session), 409 `turn_in_progress`, 429 `rate_limited` + `Retry-After`.
-- 502 `upstream_error` and 504 `timeout`: an `error`-status assistant message was persisted; body carries `session_id`,
-  `user_message_id`, `assistant_message_id`. 500 `internal_error` (persistence), 503 `service_unavailable` (configuration or limiter down).
-
-`GET /api/sessions` -> `{ sessions: [{ id, title, created_at, updated_at }] }` (newest first, at most 100).
-`GET /api/sessions/{id}` -> `{ session: { ..., messages: [{ id, role, content, status, answer, created_at, citations[] }] } }`.
-`PATCH /api/sessions/{id}` body `{ "title": string (1-120) }` -> `{ session }`. `DELETE /api/sessions/{id}` -> 204 (messages and citations cascade).
-A malformed id, a missing session and another user's session are all `404 session_not_found`.
-
-`GET /api/sources?ids=<uuid>,...` (at most 50) -> `{ sources: [{ id, section_key, part, heading_path, content_md, is_active, doc: { doc_key, title, owner, last_reviewed, version, status }, templates[], currency: { state: "current" | "updated" | "removed", current_section_id } }] }`.
-Read-only, user-scoped (RLS): ids the caller cannot see are simply absent. It exists because the source cards need SOP title, owner, review date, full text and
-superseded state, which the answer payload does not carry.
-
-## UI (M1 task 10)
-`app/page.tsx` renders `components/ChatApp.tsx`; `/login` uses the existing Supabase password auth. The UI renders the structured `answer` and `citations`
-fields, never `messages.content`. Every shown string is a verified claim, a verified actor, a verbatim quote fragment, a verbatim span of the employee's question,
-a source-derived template card or a fixed string (`lib/shared/strings.ts`, shared with the server). Infrastructure errors are red alerts with retry; abstentions are
-amber panels inside an answer; the two are never confused. One turn at a time per tab (the composer is disabled while pending). That is a UX guard only: two tabs or
-clients can still race on the server (see DECISIONS.md). Screenshots: `docs/ui-walkthrough/`.
-
-Local browser verification (no Supabase or OpenAI credentials needed; NOT a verification of those services): start the local stack (`scripts/local-stack.sh up`), then
-`node scripts/dev-e2e/server.mjs` (mock Supabase Auth + REST gateway on :54500, scripted fake OpenAI on :54501), build with `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54500`,
-`OPENAI_BASE_URL=http://127.0.0.1:54501/v1` and the local fake keys, and sign in with the local fake credentials defined in `scripts/dev-e2e/server.mjs`. The fake chat model is scripted per question;
-the real verifier still checks every quote, number and handle.
-
-## Smoke tools (real-API tools; none has been run against a hosted project)
-- `npm run model-smoke -- --model=<name>`: real-API smoke test of a candidate chat model through the exact production request path (chat completions, strict
-  `json_schema`, `max_completion_tokens`, temperature 0) with five cases from the real SOPs: normal, partial, abstention (twice) and conflict. It checks whether
-  `temperature: 0` is accepted and, only if the API rejects it with HTTP 400, retries the same request without it. It needs OPENAI_API_KEY, touches no database and changes
-  no configuration; the model name is an argument, never a default. `--local-fake` (with OPENAI_BASE_URL on loopback) only validates the harness.
-- `npm run golden-smoke -- --target=https://<app-url>`: read-only check of G01, G02, G03, G19 and G20 through the actual authenticated chat API. Needs the target project's
-  NEXT_PUBLIC_SUPABASE_URL and publishable key plus DEMO_A_EMAIL/PASSWORD. It sends at most 15 requests (`POST /api/chat` and `DELETE` of the conversations it created), never
-  uses the secret key, fixtures or reserved keys, and reports each question's status, claims, quotes and citations. Deterministic checks (status, key facts, forbidden text,
-  cited sections, citation rows) are reported separately from the manual semantic review that every case still needs. HTTP 200 alone is never a pass.
-
-## Reviewer access
-Demo accounts do not exist yet. When the application is deployed, account emails and the live URL will be added here; passwords are never stored in this repository and are shared privately and rotated after review (`npm run seed-users -- --rotate`).
+## Deployment and reviewer access
+Not deployed. `docs/DEPLOYMENT_CHECKLIST.md` lists the steps (Supabase production project, migrations, ingestion, account seeding, Vercel environment variables, live-URL verification) and `docs/DEMO_SCRIPT.md` a three-minute local demo with scripted services. Demo accounts do not exist yet; when the application is deployed, emails and the URL will be added here. Passwords are never stored in this repository and are shared privately (`npm run seed-users -- --rotate`).

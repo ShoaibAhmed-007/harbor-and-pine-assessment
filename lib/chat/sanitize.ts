@@ -1,3 +1,4 @@
+import { propertyById } from "@/lib/shared/properties";
 import { isUiAnswer, type UiAnswer, type UiCitation, type UiClaim } from "@/lib/shared/types";
 
 // API response sanitization (A8: the entailment reason is "logged, never displayed"). Every answer and citation that leaves the server
@@ -30,6 +31,7 @@ export function toClientAnswer(raw: unknown): UiAnswer | null {
     })),
     not_covered: a.not_covered.map((n) => pick<UiAnswer["not_covered"][number]>(n, NOT_COVERED_KEYS)),
     status: a.status,
+    ...(typeof a.property_scope === "string" && a.property_scope !== "all" && propertyById(a.property_scope) ? { property_scope: a.property_scope } : {}),
   };
 }
 

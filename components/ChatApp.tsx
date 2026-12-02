@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import Header from "./Header";
 import Sidebar from "./Sidebar";
 import Composer from "./Composer";
-import Canopy from "./Canopy";
+import Atmosphere from "./atmosphere/Atmosphere";
+import { useAtmosphere } from "./atmosphere/useAtmosphere";
+import { useProperty } from "./atmosphere/useProperty";
+import { getAtmosphere } from "@/lib/ui/atmospheres";
+import { propertyById } from "@/lib/shared/properties";
 import EmptyState from "./EmptyState";
 import ProgressSteps from "./ProgressSteps";
 import ErrorNotice from "./ErrorNotice";
@@ -26,7 +30,7 @@ let noticeSeq = 0;
 const nextLocalId = () => `local-${++localId}`;
 const normalize = (m: UiMessage): UiMessage => ({ ...m, citations: m.citations ?? [], answer: m.answer ?? null });
 
-export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: string; onSignOut?: () => Promise<void>; isAdmin?: boolean }) {
+export default function ChatApp({ email, onSignOut, isAdmin = false, initialQuestion }: { email: string; onSignOut?: () => Promise<void>; isAdmin?: boolean; initialQuestion?: string }) {
   const router = useRouter();
   const [sessions, setSessions] = useState<UiSession[]>([]);
   const [sidebarError, setSidebarError] = useState<string | null>(null);
@@ -37,6 +41,9 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
   const [notice, setNotice] = useState<Notice | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [announce, setAnnounce] = useState("");
+  const [atmosphere, setAtmosphere] = useAtmosphere();
+  const [property, setProperty] = useProperty();           // retrieval scope: separate from the visual atmosphere
+  const [scopes, setScopes] = useState<Record<string, string>>({});   // property each message sent in THIS tab was asked under (never rewritten afterwards)
   const pendingRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
 
@@ -84,9 +91,13 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
   const send = useCallback(async (question: string, opts: { reuseLast?: boolean } = {}) => {
     if (pendingRef.current) return;                       // single flight
     pendingRef.current = true; setPending(true); setNotice(null);
-    if (!opts.reuseLast) setMessages((m) => [...m, { id: nextLocalId(), role: "user", status: null, content: question, answer: null, citations: [] }]);
+    if (!opts.reuseLast) {
+      const id = nextLocalId();
+      setScopes((s) => ({ ...s, [id]: propertyById(property)?.name ?? "All properties" }));
+      setMessages((m) => [...m, { id, role: "user", status: null, content: question, answer: null, citations: [] }]);
+    }
     try {
-      const res = await api.sendChat(question, activeId);
+      const res = await api.sendChat(question, activeId, undefined, property);
       const msg = normalize(res.message);
       setActiveId(res.session_id);
       if (msg.status !== "error" && !isUiAnswer(msg.answer)) throw new ApiError(502, "bad_response", GENERIC_ERROR);   // never render an unverified shape
@@ -104,7 +115,7 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
       setNotice({ id: ++noticeSeq, message: err.message, question, retryAfter: err.isRateLimit ? err.extra.retryAfter : undefined, retryable: err.status !== 400 && err.status !== 413 && err.status !== 404, reuseLast: true });
       setAnnounce("The request failed.");
     } finally { pendingRef.current = false; setPending(false); }
-  }, [activeId, loadSession, refreshSessions, toLogin]);
+  }, [activeId, loadSession, property, refreshSessions, toLogin]);
 
   const newConversation = () => { if (pendingRef.current) return; setActiveId(null); setMessages([]); setNotice(null); };
   const retryNotice = () => { if (notice) void send(notice.question, { reuseLast: notice.reuseLast }); };
@@ -130,21 +141,21 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
   const empty = messages.length === 0 && !pending && !loadingSession;
   return (
     <SourcesProvider>
-      <div className="hp-shell flex h-dvh flex-col">
+      <div className="hp-shell relative isolate flex h-dvh flex-col overflow-hidden">
+        <Atmosphere id={atmosphere} calm={!empty} className="-z-10" />
         <a href="#composer" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-md focus:bg-[var(--parch)] focus:px-4 focus:py-2 focus:text-[var(--ink-g)] focus:shadow">Skip to the question box</a>
-        <div className="flex min-h-0 flex-1">
+        <div className="relative z-10 flex min-h-0 flex-1">
           <Sidebar sessions={sessions} activeId={activeId} busy={pending} error={sidebarError} drawerOpen={drawerOpen} onClose={() => setDrawerOpen(false)}
             onNew={newConversation} onSelect={(id) => void loadSession(id)} onRename={rename} onDelete={del} />
           <div className="flex min-w-0 flex-1 flex-col" inert={drawerOpen}>
-            <Header email={email} isAdmin={isAdmin} onSignOut={() => void signOut()} onMenu={() => setDrawerOpen(true)} menuOpen={drawerOpen} />
+            <Header email={email} isAdmin={isAdmin} onSignOut={() => void signOut()} onMenu={() => setDrawerOpen(true)} menuOpen={drawerOpen} atmosphere={property} onAtmosphere={(id) => { setAtmosphere(id); setProperty(getAtmosphere(id).property); }} />
             <div className="relative flex min-h-0 flex-1 flex-col">
-            {empty && <div aria-hidden="true" className="hp-fade-bottom pointer-events-none absolute inset-x-0 top-0 h-[68%]"><Canopy /></div>}
-            <main className="relative min-h-0 flex-1 overflow-y-auto px-3 md:px-6" aria-label="Conversation" aria-busy={pending || loadingSession}>
+            <main className="hp-fade-edges relative min-h-0 flex-1 overflow-y-auto px-3 md:px-6" aria-label="Conversation" aria-busy={pending || loadingSession}>
               <div className="mx-auto max-w-3xl space-y-5 py-5 sm:py-7">
-                {loadingSession && <p role="status" className="hp-rise rounded-lg border border-[var(--line-dark)] bg-[var(--rf-2)] px-5 py-3.5 text-sm text-[var(--on-dark-mid)]">Loading conversation…</p>}
+                {loadingSession && <p role="status" className="hp-rise hp-glass-dark rounded-2xl px-5 py-3.5 text-sm text-[var(--on-dark)]">Loading conversation…</p>}
                 {!loadingSession && messages.length === 0 && !pending && <EmptyState onPick={(q) => void send(q)} disabled={pending} />}
                 {messages.map((m, i) => m.role === "user" ? (
-                  <div key={m.id} className="hp-rise flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-xl rounded-br-sm border border-[var(--line-dark)] bg-[var(--rf-3)] px-4 py-3 text-[15px] leading-relaxed text-[var(--on-dark)]">{m.content}</p></div>
+                  <div key={m.id} className="hp-rise flex flex-col items-end gap-1"><p className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md border border-[rgba(217,198,154,0.24)] bg-[rgba(27,80,56,0.62)] px-4 py-3 backdrop-blur-md shadow-[0_12px_30px_-16px_rgba(0,0,0,0.8)] text-[15px] leading-relaxed text-[var(--on-dark)]">{m.content}</p>{scopes[m.id] && <span data-testid="message-scope" className="px-1 text-[11px] text-[var(--on-dark-mid)]">Asked for: {scopes[m.id]}</span>}</div>
                 ) : m.status === "error" || !isUiAnswer(m.answer) ? (
                   <ErrorNotice key={m.id} message={GENERIC_ERROR} onRetry={i === lastIndex && !pending ? retryLast : undefined} />
                 ) : (
@@ -156,7 +167,7 @@ export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: 
               </div>
             </main>
             </div>
-            <Composer pending={pending} onSend={(q) => void send(q)} />
+            <Composer pending={pending} onSend={(q) => void send(q)} initialText={initialQuestion} scopeLabel={propertyById(property)?.name ?? "All properties"} />
           </div>
         </div>
         <div aria-live="polite" role="status" className="sr-only">{announce}</div>

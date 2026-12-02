@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PROPERTY_IDS } from "@/lib/shared/properties";
 
 // A10 validation: zod on every body; question at most 2000 characters. Strict objects: unknown keys (user_id,
 // role, content, status, citations, ...) are rejected, so a client can never smuggle server-owned fields.
@@ -14,6 +15,8 @@ export const ChatRequestSchema = z.strictObject({
     .refine((s) => codePoints(s) <= MAX_QUESTION_CHARS, `question must be at most ${MAX_QUESTION_CHARS} characters`)
     .refine(noNul, "question contains an invalid character"),
   session_id: z.uuid().nullish(),
+  // Retrieval scope (a canonical property id). Optional and defaulting to "all properties", so existing clients are unaffected.
+  property: z.enum(PROPERTY_IDS).optional(),
 });
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { groupByDay } from "@/lib/ui/group";
 import type { UiSession } from "@/lib/shared/types";
+import Link from "next/link";
 import BrandMark from "./BrandMark";
 
 // Left sidebar (A11): new conversation, history grouped by day, rename, delete. On small screens it is a drawer: hidden
@@ -48,7 +49,7 @@ export default function Sidebar(p: SidebarProps) {
     <>
       {p.drawerOpen && <div aria-hidden="true" onClick={p.onClose} className="fixed inset-0 z-30 bg-[#030d09]/70 md:hidden" />}
       <aside id="sidebar" ref={ref} aria-label="Conversations"
-        className={`${p.drawerOpen ? "hp-slide fixed inset-y-0 left-0 z-40 flex w-80 max-w-[85vw]" : "hidden"} flex-col border-r border-[var(--line-dark)] bg-[var(--rf-1)] text-[var(--on-dark)] md:static md:z-auto md:flex md:w-72 md:max-w-none`}>
+        className={`${p.drawerOpen ? "hp-slide fixed inset-y-0 left-0 z-40 flex w-80 max-w-[85vw]" : "hidden"} flex-col border-r border-[rgba(168,190,154,0.14)] bg-[rgba(5,24,18,0.9)] text-[var(--on-dark)] backdrop-blur-2xl md:static md:bg-[rgba(5,24,18,0.5)] md:z-auto md:flex md:w-72 md:max-w-none`}>
         {/* aria-modal belongs on a dialog, which is not allowed on <aside>: the drawer content is the dialog while it is open */}
         <div role={p.drawerOpen ? "dialog" : undefined} aria-modal={p.drawerOpen ? true : undefined} aria-label={p.drawerOpen ? "Conversations" : undefined} className="flex min-h-0 flex-1 flex-col">
         <div aria-hidden="true" className="flex items-center gap-3 px-5 pb-4 pt-5">
@@ -57,10 +58,15 @@ export default function Sidebar(p: SidebarProps) {
         </div>
         <div className="flex items-center gap-2 px-4 pb-4">
           <button type="button" onClick={() => { p.onNew(); p.onClose(); }} disabled={p.busy}
-            className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-[var(--moss)] bg-[var(--rf-3)] px-3 py-2.5 text-sm font-medium text-[var(--on-dark)] transition-colors hover:bg-[#226244] disabled:opacity-50">
+            className="hp-press flex flex-1 items-center justify-center gap-2 rounded-full border border-[rgba(217,198,154,0.4)] bg-gradient-to-b from-[#2a6a49] to-[#1b5038] px-3 py-2.5 text-sm font-medium text-[var(--on-dark)] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_10px_24px_-12px_rgba(0,0,0,0.8)] hover:from-[#2f7752] hover:to-[#1f5c40] disabled:opacity-50">
             <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M10 4v12M4 10h12" /></svg>New conversation
           </button>
           <button type="button" onClick={p.onClose} aria-label="Close conversations" className={`${iconBtn} h-10 w-10 border border-[var(--line-dark)] md:hidden`}><span aria-hidden="true">✕</span></button>
+        </div>
+        <div className="px-4 pb-3">
+          <Link href="/library" onClick={p.onClose} className="hp-press flex items-center gap-2 rounded-full border border-[rgba(168,190,154,0.22)] px-3 py-2 text-sm text-[var(--on-dark-mid)] hover:bg-white/[0.06] hover:text-[var(--on-dark)]">
+            <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H16v13H5.5A1.5 1.5 0 0 0 4 17.5v-13Z" /><path d="M4 17.5A1.5 1.5 0 0 1 5.5 16H16M8 7h5" /></svg>SOP Library
+          </Link>
         </div>
         {p.error && <p role="alert" className="mx-4 mb-2 rounded-md border border-red-300/40 bg-[#3A1A17] p-2.5 text-xs text-red-100">{p.error}</p>}
         <nav aria-label="Conversation history" className="flex-1 overflow-y-auto px-3 pb-3">
@@ -70,7 +76,7 @@ export default function Sidebar(p: SidebarProps) {
               <h2 className="px-2 py-1.5 font-sans text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--on-dark-low)]">{g.label}</h2>
               <ul>
                 {g.sessions.map((s) => (
-                  <li key={s.id} className={`group relative rounded-md transition-colors ${s.id === p.activeId ? "bg-[var(--rf-2)] before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-[var(--brass-m)]" : "hover:bg-[var(--rf-2)]/60"}`}>
+                  <li key={s.id} className={`group relative rounded-md transition-colors ${s.id === p.activeId ? "bg-white/[0.09] before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-[var(--brass-m)]" : "hover:bg-white/[0.06]"}`}>
                     {renaming === s.id ? (
                       <input autoFocus aria-label={`New title for ${s.title}`} value={draft} maxLength={120} onChange={(e) => setDraft(e.target.value)}
                         onKeyDown={(e) => { if (e.key === "Enter") commitRename(s.id); if (e.key === "Escape") setRenaming(null); }} onBlur={() => commitRename(s.id)}

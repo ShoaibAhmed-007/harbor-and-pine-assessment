@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import AtmosphereSelect from "./atmosphere/AtmosphereSelect";
 
 // Header: title (mobile), drawer button, an Admin link for admins only (SPEC A11; the server still enforces access), user menu with sign-out.
-export default function Header({ email, onSignOut, onMenu, menuOpen, isAdmin = false }: { email: string; onSignOut: () => void; onMenu: () => void; menuOpen: boolean; isAdmin?: boolean }) {
+export default function Header({ email, onSignOut, onMenu, menuOpen, isAdmin = false, atmosphere, onAtmosphere }: { email: string; onSignOut: () => void; onMenu: () => void; menuOpen: boolean; isAdmin?: boolean; atmosphere?: string; onAtmosphere?: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -15,18 +16,19 @@ export default function Header({ email, onSignOut, onMenu, menuOpen, isAdmin = f
     return () => { document.removeEventListener("mousedown", onDoc); document.removeEventListener("keydown", onKey); };
   }, [open]);
   return (
-    <header className="relative flex items-center gap-2 border-b border-[var(--line-dark)] px-3 py-2.5 text-[var(--on-dark)] md:px-6">
+    <header className="relative z-20 flex items-center gap-2 px-3 py-2.5 text-[var(--on-dark)] md:px-6">
       <button type="button" onClick={onMenu} aria-label="Open conversations" aria-expanded={menuOpen} aria-controls="sidebar"
-        className="flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--line-dark)] bg-[var(--rf-2)] p-2 transition-colors hover:bg-[var(--rf-3)] md:hidden"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
-      <h1 className="flex-1 truncate font-serif text-lg text-[var(--on-dark)] md:sr-only"><span className="sr-only">Harbor &amp; Pine Ops Assistant</span><span aria-hidden="true">Harbor &amp; Pine</span></h1>
-      <span className="hidden flex-1 md:block" aria-hidden="true" />
+        className="hp-press flex min-h-10 min-w-10 items-center justify-center rounded-full border border-[rgba(217,198,154,0.28)] bg-[rgba(6,26,20,0.45)] p-2 backdrop-blur-md hover:bg-[rgba(6,26,20,0.6)] md:hidden"><svg aria-hidden="true" viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M3 6h14M3 10h14M3 14h14" /></svg></button>
+      <h1 className="sr-only">Harbor &amp; Pine Ops Assistant</h1>
+      {atmosphere && onAtmosphere && <AtmosphereSelect value={atmosphere} onChange={onAtmosphere} />}
+      <span className="flex-1" aria-hidden="true" />
       {isAdmin && (
-        <Link href="/admin" className="min-h-10 rounded-lg border border-[var(--line-dark)] px-3.5 py-2 text-sm font-medium text-[var(--on-dark)] transition-colors hover:bg-[var(--rf-2)]">Admin</Link>
+        <Link href="/admin" className="hp-press min-h-10 rounded-full border border-[rgba(217,198,154,0.28)] bg-[rgba(6,26,20,0.45)] px-4 py-2 text-sm font-medium text-[var(--on-dark)] backdrop-blur-md hover:bg-[rgba(6,26,20,0.6)]">Admin</Link>
       )}
       <div ref={wrap} className="relative">
         <button type="button" aria-label={`Account menu for ${email || "your account"}`} aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-          className="flex min-h-10 items-center gap-2 rounded-lg border border-[var(--line-dark)] py-1 pl-1.5 pr-3 text-sm text-[var(--on-dark)] transition-colors hover:bg-[var(--rf-2)]">
-          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-md bg-[var(--sage-l)] text-sm font-semibold text-[var(--rf-1)]">{(email || "?").charAt(0).toUpperCase()}</span>
+          className="hp-press flex min-h-10 items-center gap-2 rounded-full border border-[rgba(217,198,154,0.28)] bg-[rgba(6,26,20,0.45)] py-1 pl-1.5 pr-3 text-sm text-[var(--on-dark)] backdrop-blur-md hover:bg-[rgba(6,26,20,0.6)]">
+          <span aria-hidden="true" className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--sage-l)] text-sm font-semibold text-[var(--rf-1)]">{(email || "?").charAt(0).toUpperCase()}</span>
           <span className="inline-block max-w-[10rem] truncate max-sm:hidden">{email || "Account"}</span><span className="sm:hidden">Account</span> <span aria-hidden="true" className="text-xs opacity-70">▾</span>
         </button>
         {open && (

@@ -3,6 +3,7 @@ import { normalizeLines, normalizeText, type NormLine } from "./normalize";
 import { fragmentLimits, verifyQuote, type QuoteFailure } from "./quotes";
 import { completeTableHeaders } from "./tables";
 import { propertyScopeConflict, type PropertyScope } from "./scope";
+import { segmentScopeConflict } from "./segments";
 import { quantityConflict } from "./conflicts";
 import { restrictionContinuations } from "./completeness";
 import { verifyQuantities } from "./numbers";
@@ -37,6 +38,7 @@ export interface VerifyInput {
   context: Map<string, ContextSection>;  // handle map actually sent to the model for this attempt (D1)
   nameMasks: string[];                   // D3 (a); see buildNameMasks
   propertyScope?: PropertyScope;         // D6: the corpus's property names; absent = no property-scope check
+  selectedProperty?: string | null;      // normalized name of the property chosen in the interface; it replaces the question as the D6 scope
 }
 export interface VerifyResult { answer: VerifiedAnswer; dropped: Dropped[]; askFallback: boolean }
 
@@ -67,7 +69,7 @@ export function verifyActor(actor: string | null, fragments: string[], sectionCo
 }
 
 export function verifyStage1(input: VerifyInput): Stage1Result {
-  const { question, context, nameMasks, propertyScope } = input;
+  const { question, context, nameMasks, propertyScope, selectedProperty } = input;
   const dropped: Dropped[] = [];
   const failedClaims: FailedClaim[] = [];
   const lineCache = new Map<string, NormLine[]>();
@@ -151,7 +153,9 @@ export function verifyStage1(input: VerifyInput): Stage1Result {
     }
     // D6: property scope. A claim whose text or quote names only properties other than the one(s) the employee asked about is a rule for the
     // wrong property and is dropped (a claim that names the asked property, or no property, is unaffected; so is a question naming none).
-    if (section && propertyScope && propertyScopeConflict(question, c.text, c.quote_fragments, propertyScope)) failed.push("d6:property_scope");
+    if (section && propertyScope && propertyScopeConflict(question, c.text, c.quote_fragments, propertyScope, selectedProperty)) failed.push("d6:property_scope");
+    // D6b: a value that, in the cited line, belongs only to other properties (exception clauses, per-group values, "does not offer"). Only with a selected property.
+    if (section && propertyScope && selectedProperty && segmentScopeConflict({ claimText: c.text, fragments: c.quote_fragments, contentMd: section.content_md, selected: selectedProperty, scope: propertyScope })) failed.push("d6:segment_scope");
     seenText.add(dupKey); seenId.add(c.id);
 
     if (failed.length || !section) {

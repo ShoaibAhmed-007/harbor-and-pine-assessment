@@ -5,11 +5,13 @@ import { useSources } from "./SourcesContext";
 
 // A copyable template card. Its text is the ORIGINAL blockquote of the template in the cited section (from /api/sources),
 // never model text. If the source cannot be loaded the card says so instead of showing anything else.
-export default function TemplateCard({ sectionId, templateId }: { sectionId: string; templateId: string }) {
+// `property` is the property stored with the ANSWER (never the current selector); the section is requested for that scope, so a template written for
+// another property is not offered. An answer with no stored property is requested unscoped, exactly as before.
+export default function TemplateCard({ sectionId, templateId, property }: { sectionId: string; templateId: string; property?: string }) {
   const { get, request } = useSources();
   const [copied, setCopied] = useState(false);
-  useEffect(() => { request([sectionId]); }, [request, sectionId]);
-  const entry = get(sectionId);
+  useEffect(() => { request([sectionId], property); }, [request, sectionId, property]);
+  const entry = get(sectionId, property);
   const tpl = entry?.status === "ready" ? entry.info.templates.find((t) => t.id === templateId) : undefined;
 
   async function copy() {
@@ -28,7 +30,9 @@ export default function TemplateCard({ sectionId, templateId }: { sectionId: str
         </div>
         <p className="mt-2 whitespace-pre-wrap text-sm text-slate-900">{tpl.text}</p>
         <span role="status" className="sr-only">{copied ? "Template copied to clipboard" : ""}</span>
-      </>) : entry?.status === "missing" || entry?.status === "error"
+      </>) : entry?.status === "ready" && entry.info.scope
+        ? <p role="note" data-testid="template-scope-notice" className="text-sm text-slate-700">Template {templateId} is not shown for this property: it is written for another property or could not be checked. Review the source before replying.</p>
+        : entry?.status === "missing" || entry?.status === "error"
         ? <p className="text-sm text-slate-700">Template {templateId} text is unavailable.</p>
         : <p role="status" className="text-sm text-slate-600">Loading template {templateId}…</p>}
     </div>

@@ -51,5 +51,6 @@ export interface RetrievalResult {
   sections: ContextSection[];    // empty when lowConfidence; direct hits first, then any expanded sections
   expanded: ContextSection[];    // the sections added by cross-reference expansion (a subset of `sections`)
   expansionFailed: boolean;      // expansion threw; the context is the direct hits only
+  excludedByScope?: number;      // property scope only: candidates removed because they are exclusive to another property
   handleMap: Map<string, ContextSection>; // server-side only; never sent to the client
 }

@@ -2,9 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Embedder } from "@/lib/ingest/embed";
 import type { Xref } from "@/lib/ingest/parse";
 import { K_FTS, K_OUT, K_VEC, MAX_DIRECT_CONTEXT, MAX_EXPANDED_CONTEXT, XREF_TOP_RESULTS, retrievalConfig, type RetrievalConfig } from "./config";
+import type { Eligibility } from "./applicability";
 import type { ContextSection, GateResult, HybridRow, RetrievalResult } from "./types";
 
 // A6 steps 2 to 6 and the tier 2 corpus context (step 7). Rewrite (step 1) lives in lib/rag/rewrite.ts; the tier 2 decision in the pipeline.
+
+// Upper bound on the extra candidates requested per list for a property scope (a guard, far above any real corpus here).
+const MAX_SCOPE_OVERFETCH = 200;
 
 export interface HybridParams {
   queryText: string;
@@ -113,6 +117,13 @@ export interface RetrieveOptions {
   docKeys?: string[] | null;
   config?: RetrievalConfig;
   expand?: boolean;           // A6 step 5: cross-reference expansion. Off for retrieval-eval, which measures direct retrieval only.
+  // Property scope: when set, only sections this accepts can enter the context (direct hits, cross-reference additions, tier 2 corpus).
+  // Absent = all properties: no filtering, and the code path below is the original one.
+  eligible?: Eligibility;
+  // Property scope: how many sections of the active corpus are ineligible. The vector and full-text candidate lists are lengthened by this much,
+  // so after the ineligible sections are removed at least K_VEC / K_FTS eligible candidates remain in each list, exactly as the unscoped search
+  // would have produced over the eligible corpus. Unknown = 0 (the original list lengths).
+  ineligibleCount?: number;
 }
 
 // A6 step 5. For the top 5 results, resolve each cross-reference, depth 1, at most 6 added sections, ordered after the direct hits.
@@ -121,7 +132,7 @@ export interface RetrieveOptions {
 //    best section per document.
 // Sections already in the context are never added twice. Handles continue after the direct ones; every added section has via_xref true.
 export async function expandCrossReferences(p: {
-  supabase: SupabaseClient; direct: ContextSection[]; embedding: number[]; queryText: string; maxAdded?: number;
+  supabase: SupabaseClient; direct: ContextSection[]; embedding: number[]; queryText: string; maxAdded?: number; eligible?: Eligibility;
 }): Promise<ContextSection[]> {
   const maxAdded = p.maxAdded ?? MAX_EXPANDED_CONTEXT;
   const have = new Set(p.direct.map((s) => s.section_id));
@@ -160,15 +171,20 @@ export async function expandCrossReferences(p: {
   // document-level: one call, best section per referenced document
   const docKeys = [...new Set(targets.flatMap((t) => (t.kind === "doc" ? [t.doc_key] : [])))];
   const bestByDoc = new Map<string, HybridRow>();
-  if (docKeys.length) {
-    const rows = await runHybridSearch(p.supabase, { queryText: p.queryText, embedding: p.embedding, docKeys });
-    for (const r of rows) if (!have.has(r.section_id) && !bestByDoc.has(r.doc_key)) bestByDoc.set(r.doc_key, r);
-  }
+  let docRows: HybridRow[] = [];
+  if (docKeys.length) docRows = await runHybridSearch(p.supabase, { queryText: p.queryText, embedding: p.embedding, docKeys });
+  // Property scope: classify every candidate (section-level targets, their children and the document-level hits) BEFORE they compete for
+  // the six slots, so a section of another property can neither be added nor use up a slot.
+  const pre = p.eligible
+    ? await fetchSections(p.supabase, [...new Set([...[...byKey.values()].flatMap((l) => l.map((x) => x.id)), ...docRows.map((r) => r.section_id)])])
+    : null;
+  const allowed = (id: string) => { if (!pre) return true; const f = pre.get(id); return !!f && p.eligible!(f); };
+  for (const r of docRows) if (!have.has(r.section_id) && allowed(r.section_id) && !bestByDoc.has(r.doc_key)) bestByDoc.set(r.doc_key, r);
 
   const order: { id: string; retrieval: ContextSection["retrieval"] }[] = [];
   const queued = new Set<string>();
   const queue = (id: string, retrieval: ContextSection["retrieval"]) => {
-    if (have.has(id) || queued.has(id) || order.length >= maxAdded) return;
+    if (have.has(id) || queued.has(id) || order.length >= maxAdded || !allowed(id)) return;
     queued.add(id); order.push({ id, retrieval });
   };
   const none: ContextSection["retrieval"] = { rrf: 0, vec_rank: null, fts_rank: null, cosine: null, lex_cov: 0 };
@@ -177,7 +193,7 @@ export async function expandCrossReferences(p: {
     else { const r = bestByDoc.get(t.doc_key); if (r) queue(r.section_id, { rrf: r.rrf, vec_rank: r.vec_rank, fts_rank: r.fts_rank, cosine: r.cosine, lex_cov: r.lex_cov }); }
   }
   if (!order.length) return [];
-  const fetched = await fetchSections(p.supabase, order.map((o) => o.id));
+  const fetched = pre ?? await fetchSections(p.supabase, order.map((o) => o.id));
   const added: ContextSection[] = [];
   for (const o of order) {
     const f = fetched.get(o.id);
@@ -190,7 +206,7 @@ export async function expandCrossReferences(p: {
 // A6 step 7: the full active corpus ordered by document and section, with handles. '#0' preambles are left out (they hold document
 // metadata, which reaches the model through each section's attributes, exactly as for hybrid_search). `tokens` sums the stored
 // token_count so the caller can compare it with TIER2_MAX_TOKENS.
-export async function fetchCorpusContext(supabase: SupabaseClient): Promise<{ sections: ContextSection[]; handleMap: Map<string, ContextSection>; tokens: number }> {
+export async function fetchCorpusContext(supabase: SupabaseClient, eligible?: Eligibility): Promise<{ sections: ContextSection[]; handleMap: Map<string, ContextSection>; tokens: number }> {
   const { data, error } = await supabase.from("sop_sections")
     .select("id, section_key, part, numbering, heading, heading_path, content_md, template_ids, xrefs, token_count, ordinal, " +
             "sop_documents!inner(doc_key, title, owner, last_reviewed, version, status)")
@@ -198,7 +214,8 @@ export async function fetchCorpusContext(supabase: SupabaseClient): Promise<{ se
   if (error) throw new Error("reading the corpus failed");
   type Row = Omit<FetchedSection, "doc_key" | "doc_title" | "doc_owner" | "last_reviewed" | "doc_version"> & { token_count: number | null; ordinal: number;
     sop_documents: { doc_key: string; title: string; owner: string | null; last_reviewed: string | null; version: number; status: string } };
-  const rows = ((data ?? []) as unknown as Row[]).filter((r) => !r.section_key.endsWith("#0") && r.sop_documents.status === "active")
+  const rows = ((data ?? []) as unknown as Row[]).filter((r) => !r.section_key.endsWith("#0") && r.sop_documents.status === "active"
+      && (!eligible || eligible({ heading: r.heading, heading_path: r.heading_path ?? [] })))
     .sort((a, b) => a.sop_documents.doc_key.localeCompare(b.sop_documents.doc_key) || a.ordinal - b.ordinal || a.part - b.part);
   const sections: ContextSection[] = [];
   const handleMap = new Map<string, ContextSection>();
@@ -221,20 +238,33 @@ export async function retrieve(opts: RetrieveOptions): Promise<RetrievalResult> 
   if (!query) throw new Error("retrieve: empty query");
   const [embedding] = await opts.embedder.embed([query]);
   if (!embedding || !embedding.length) throw new Error("retrieve: embedder returned no vector");
-  const rows = await runHybridSearch(opts.supabase, { queryText: query, embedding, docKeys: opts.docKeys });
+  let rows: HybridRow[], fetched: Map<string, FetchedSection> | null = null, excludedByScope = 0;
+  if (opts.eligible) {
+    // Property scope. hybrid_search cannot filter by property (no schema change), so ask it for every fused candidate, classify them from
+    // their stored headings, keep the eligible ones in their original RRF order, and cut to the usual K_OUT. The confidence gate then sees
+    // only eligible rows: content that exists only for another property must not keep the gate open.
+    const extra = Math.max(0, Math.min(Math.floor(opts.ineligibleCount ?? 0), MAX_SCOPE_OVERFETCH));
+    const all = await runHybridSearch(opts.supabase, { queryText: query, embedding, docKeys: opts.docKeys, kVec: K_VEC + extra, kFts: K_FTS + extra, kOut: K_VEC + K_FTS + 2 * extra });
+    fetched = await fetchSections(opts.supabase, all.map((r) => r.section_id));
+    const ok = all.filter((r) => { const f = fetched!.get(r.section_id); return !!f && opts.eligible!(f); });
+    excludedByScope = all.length - ok.length;
+    rows = ok.slice(0, K_OUT);
+  } else {
+    rows = await runHybridSearch(opts.supabase, { queryText: query, embedding, docKeys: opts.docKeys });
+  }
   const gate = confidenceGate(rows, opts.config ?? retrievalConfig());
   if (gate.lowConfidence) {
-    return { query, embedding, rows, gate, lowConfidence: true, sections: [], handleMap: new Map(), expanded: [], expansionFailed: false };
+    return { query, embedding, rows, gate, lowConfidence: true, sections: [], handleMap: new Map(), expanded: [], expansionFailed: false, ...(opts.eligible ? { excludedByScope } : {}) };
   }
-  const fetched = await fetchSections(opts.supabase, rows.map((r) => r.section_id));
+  fetched = fetched ?? await fetchSections(opts.supabase, rows.map((r) => r.section_id));
   const { sections, handleMap } = assembleContext(rows, fetched);
   let expanded: ContextSection[] = [], expansionFailed = false;
   if (opts.expand) {
     // Expansion enriches a context that already exists: if it fails the answer is still built from the direct hits, and the
     // failure is logged (an answer from direct hits is never a wrong abstention).
-    try { expanded = await expandCrossReferences({ supabase: opts.supabase, direct: sections, embedding, queryText: query }); }
+    try { expanded = await expandCrossReferences({ supabase: opts.supabase, direct: sections, embedding, queryText: query, eligible: opts.eligible }); }
     catch { expansionFailed = true; }
     for (const e of expanded) { sections.push(e); handleMap.set(e.handle, e); }
   }
-  return { query, embedding, rows, gate, lowConfidence: false, sections, handleMap, expanded, expansionFailed };
+  return { query, embedding, rows, gate, lowConfidence: false, sections, handleMap, expanded, expansionFailed, ...(opts.eligible ? { excludedByScope } : {}) };
 }

@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import CitationChip from "./CitationChip";
 import SourceCard from "./SourceCard";
+import GuestReplyDraft from "./GuestReplyDraft";
+import SignOffNotice from "./SignOffNotice";
 import TemplateCard from "./TemplateCard";
 import { useSources } from "./SourcesContext";
 import { QuoteText } from "./Markdown";
@@ -44,7 +46,7 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
   const idBase = `m-${message.id}`;
 
   // Load source details for everything this answer cites (the citations rows list the same sections).
-  useEffect(() => { request([...new Set([...sources.map((s) => s.sectionId), ...message.citations.map((c) => c.section_id)])]); }, [request, sources, message.citations]);
+  useEffect(() => { request([...new Set([...sources.map((s) => s.sectionId), ...message.citations.map((c) => c.section_id)])], answer.property_scope); }, [request, sources, message.citations, answer.property_scope]);
 
   const open = (sectionId: string) => setSignals((s) => ({ ...s, [sectionId]: (s[sectionId] ?? 0) + 1 }));
   const chip = (key: string, id: string) => <CitationChip sectionKey={key} sectionId={id} onOpen={open} />;
@@ -63,6 +65,8 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
       {answer.asker_role_claim && (
         <p role="note" className="rounded-lg border border-[var(--stone)] bg-[var(--parch-2)] px-4 py-3 text-sm text-[var(--ink-g)]">{ROLE_NOTICE}</p>
       )}
+
+      <SignOffNotice answer={answer} />
 
       {conflicts.map((r, i) => (
         <div key={i} role="group" aria-label={BANNERS[r.type as "contradiction" | "ambiguity"]} className="rounded-lg border border-[var(--brass-m)] border-l-[5px] bg-[#F2EBD3] p-4 text-sm text-[var(--ink-g)] shadow-[0_16px_40px_-26px_rgba(0,0,0,0.8)]">
@@ -91,13 +95,15 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
               )}
               {c.kind === "exception" && <span className="mb-1 mr-2 inline-block rounded bg-[var(--stone)] px-2 py-0.5 text-xs font-semibold text-[var(--ink-g)]">Exception</span>}
               {c.kind === "template" && c.template_id
-                ? <TemplateCard sectionId={c.section_id} templateId={c.template_id} />
+                ? <TemplateCard sectionId={c.section_id} templateId={c.template_id} property={answer.property_scope} />
                 : <span>{c.text}</span>}
               {" "}{chip(c.section_key, c.section_id)}
             </li>
           ))}
         </ul>
       )}
+
+      <GuestReplyDraft answer={answer} idBase={idBase} />
 
       {(answer.not_covered.length > 0 || abstaining) && (
         <div role="group" aria-label="Not covered" className="rounded-lg border border-amber-800/30 border-l-[5px] border-l-[var(--brass-m)] bg-[#F2EBD3] p-4 text-sm text-[var(--ink-g)]" data-testid="abstention">
@@ -121,7 +127,7 @@ export default function AnswerCard({ message, answer }: { message: UiMessage; an
           <h2 id={`${idBase}-sources`} className="text-lg text-[var(--on-dark-mid)]">Sources</h2>
           {sources.map((s) => (
             <SourceCard key={s.sectionId} id={`${idBase}-src-${s.sectionId}`} sectionId={s.sectionId} sectionKey={s.sectionKey}
-              fragments={s.fragments} openSignal={signals[s.sectionId] ?? 0} />
+              fragments={s.fragments} openSignal={signals[s.sectionId] ?? 0} property={answer.property_scope} />
           ))}
         </div>
       )}
