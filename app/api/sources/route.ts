@@ -1,0 +1,17 @@
+import type { NextRequest } from "next/server";
+import { requireUser } from "@/lib/auth";
+import { apiError, apiJson } from "@/lib/api/http";
+import { z } from "zod";
+import { MAX_SOURCE_IDS, getSources } from "@/lib/chat/sources";
+
+// GET /api/sources?ids=<uuid>,<uuid>: read-only details for the UI's source cards (user-scoped client, RLS).
+const Ids = z.string().min(1).transform((s) => s.split(",")).pipe(z.array(z.uuid()).min(1).max(MAX_SOURCE_IDS));
+
+export async function GET(req: NextRequest) {
+  const auth = await requireUser();
+  if ("error" in auth) return auth.error;
+  const parsed = Ids.safeParse(req.nextUrl.searchParams.get("ids") ?? "");
+  if (!parsed.success) return apiError(400, "invalid_request", `ids must be 1 to ${MAX_SOURCE_IDS} comma-separated UUIDs.`);
+  try { return apiJson({ sources: await getSources(auth.supabase, parsed.data) }); }
+  catch { return apiError(500, "internal_error", "Something went wrong. Please try again."); }
+}

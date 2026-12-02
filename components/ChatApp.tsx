@@ -1,0 +1,157 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import Header from "./Header";
+import Sidebar from "./Sidebar";
+import Composer from "./Composer";
+import EmptyState from "./EmptyState";
+import ProgressSteps from "./ProgressSteps";
+import ErrorNotice from "./ErrorNotice";
+import AnswerCard from "./AnswerCard";
+import { SourcesProvider } from "./SourcesContext";
+import { ApiError, api } from "@/lib/ui/api";
+import { GENERIC_ERROR } from "@/lib/shared/strings";
+import { isUiAnswer, type UiMessage, type UiSession } from "@/lib/shared/types";
+import { createClient } from "@/lib/supabase/browser";
+
+// The chat shell. It talks only to the existing authenticated API; the browser never calls OpenAI. It renders the structured
+// `answer` and `citations` fields, never messages.content. One turn at a time per tab (the composer and history are disabled
+// while pending); that is UX, not server-side concurrency control.
+interface Notice { id: number; message: string; question: string; retryAfter?: number; retryable: boolean; reuseLast: boolean }
+
+let localId = 0;
+let noticeSeq = 0;
+const nextLocalId = () => `local-${++localId}`;
+const normalize = (m: UiMessage): UiMessage => ({ ...m, citations: m.citations ?? [], answer: m.answer ?? null });
+
+export default function ChatApp({ email, onSignOut, isAdmin = false }: { email: string; onSignOut?: () => Promise<void>; isAdmin?: boolean }) {
+  const router = useRouter();
+  const [sessions, setSessions] = useState<UiSession[]>([]);
+  const [sidebarError, setSidebarError] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [loadingSession, setLoadingSession] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const pendingRef = useRef(false);
+  const endRef = useRef<HTMLDivElement>(null);
+
+  const toLogin = useCallback(() => { router.replace("/login"); router.refresh(); }, [router]);
+  const fail = useCallback((e: unknown, setter: (m: string) => void) => {
+    if (e instanceof ApiError && e.isUnauthorized) { toLogin(); return; }
+    setter(e instanceof ApiError ? e.message : GENERIC_ERROR);
+  }, [toLogin]);
+
+  const refreshSessions = useCallback(async () => {
+    try { setSessions(await api.listSessions()); setSidebarError(null); } catch (e) { fail(e, setSidebarError); }
+  }, [fail]);
+  useEffect(() => {
+    let cancelled = false;
+    api.listSessions().then((l) => { if (!cancelled) { setSessions(l); setSidebarError(null); } })
+      .catch((e) => { if (!cancelled) fail(e, setSidebarError); });
+    return () => { cancelled = true; };
+  }, [fail]);
+
+  useEffect(() => { endRef.current?.scrollIntoView?.({ block: "end" }); }, [messages, pending, notice]);
+  useEffect(() => {
+    const onResize = () => { if (window.innerWidth >= 768) setDrawerOpen(false); };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const loadSession = useCallback(async (id: string): Promise<boolean> => {
+    setLoadingSession(true);
+    try {
+      const s = await api.getSession(id);
+      setActiveId(id); setMessages(s.messages.map(normalize)); setNotice(null);
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) { setActiveId(null); setMessages([]); setNotice({ id: ++noticeSeq, message: "That conversation no longer exists.", question: "", retryable: false, reuseLast: false }); void refreshSessions(); }
+      else if (e instanceof ApiError && e.isUnauthorized) toLogin();
+      else setNotice({ id: ++noticeSeq, message: e instanceof ApiError ? e.message : GENERIC_ERROR, question: "", retryable: false, reuseLast: false });
+      return false;
+    } finally { setLoadingSession(false); }
+  }, [refreshSessions, toLogin]);
+
+  const send = useCallback(async (question: string, opts: { reuseLast?: boolean } = {}) => {
+    if (pendingRef.current) return;                       // single flight
+    pendingRef.current = true; setPending(true); setNotice(null);
+    if (!opts.reuseLast) setMessages((m) => [...m, { id: nextLocalId(), role: "user", status: null, content: question, answer: null, citations: [] }]);
+    try {
+      const res = await api.sendChat(question, activeId);
+      const msg = normalize(res.message);
+      setActiveId(res.session_id);
+      if (msg.status !== "error" && !isUiAnswer(msg.answer)) throw new ApiError(502, "bad_response", GENERIC_ERROR);   // never render an unverified shape
+      setMessages((m) => [...m, msg]);
+      setAnnounce(msg.status === "not_covered" ? "Answer received: not covered." : msg.status === "partial" ? "Answer received: partial answer." : "Answer received.");
+      void refreshSessions();
+    } catch (e) {
+      if (e instanceof ApiError && e.isUnauthorized) { toLogin(); return; }
+      const err = e instanceof ApiError ? e : new ApiError(0, "unknown", GENERIC_ERROR);
+      if (err.serverRecordedTurn && err.extra.sessionId) {
+        // The server persisted this turn (including an `error` assistant message): show the true history, retry from there.
+        void refreshSessions();
+        if (await loadSession(err.extra.sessionId)) { setAnnounce("The request failed."); return; }
+      }
+      setNotice({ id: ++noticeSeq, message: err.message, question, retryAfter: err.isRateLimit ? err.extra.retryAfter : undefined, retryable: err.status !== 400 && err.status !== 413 && err.status !== 404, reuseLast: true });
+      setAnnounce("The request failed.");
+    } finally { pendingRef.current = false; setPending(false); }
+  }, [activeId, loadSession, refreshSessions, toLogin]);
+
+  const newConversation = () => { if (pendingRef.current) return; setActiveId(null); setMessages([]); setNotice(null); };
+  const retryNotice = () => { if (notice) void send(notice.question, { reuseLast: notice.reuseLast }); };
+  const retryLast = () => {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser) void send(lastUser.content);
+  };
+
+  async function signOut() {
+    try { await (onSignOut ? onSignOut() : createClient().auth.signOut()); } finally { toLogin(); }
+  }
+
+  const rename = async (id: string, title: string) => {
+    try { const s = await api.renameSession(id, title); setSessions((l) => l.map((x) => (x.id === id ? s : x))); setSidebarError(null); }
+    catch (e) { fail(e, setSidebarError); }
+  };
+  const del = async (id: string) => {
+    try { await api.deleteSession(id); setSessions((l) => l.filter((x) => x.id !== id)); setSidebarError(null); if (activeId === id) newConversation(); }
+    catch (e) { fail(e, setSidebarError); }
+  };
+
+  const lastIndex = messages.length - 1;
+  return (
+    <SourcesProvider>
+      <div className="flex h-dvh flex-col">
+        <a href="#composer" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-white focus:p-2">Skip to the question box</a>
+        <div className="flex min-h-0 flex-1">
+          <Sidebar sessions={sessions} activeId={activeId} busy={pending} error={sidebarError} drawerOpen={drawerOpen} onClose={() => setDrawerOpen(false)}
+            onNew={newConversation} onSelect={(id) => void loadSession(id)} onRename={rename} onDelete={del} />
+          <div className="flex min-w-0 flex-1 flex-col" inert={drawerOpen}>
+            <Header email={email} isAdmin={isAdmin} onSignOut={() => void signOut()} onMenu={() => setDrawerOpen(true)} menuOpen={drawerOpen} />
+            <main className="min-h-0 flex-1 overflow-y-auto bg-slate-50" aria-label="Conversation" aria-busy={pending || loadingSession}>
+              <div className="mx-auto max-w-3xl space-y-4 p-3 sm:p-4">
+                {loadingSession && <p role="status" className="text-sm text-slate-700">Loading conversation…</p>}
+                {!loadingSession && messages.length === 0 && !pending && <EmptyState onPick={(q) => void send(q)} disabled={pending} />}
+                {messages.map((m, i) => m.role === "user" ? (
+                  <div key={m.id} className="flex justify-end"><p className="max-w-[85%] whitespace-pre-wrap rounded-lg bg-[var(--navy)] px-3 py-2 text-sm text-white">{m.content}</p></div>
+                ) : m.status === "error" || !isUiAnswer(m.answer) ? (
+                  <ErrorNotice key={m.id} message={GENERIC_ERROR} onRetry={i === lastIndex && !pending ? retryLast : undefined} />
+                ) : (
+                  <AnswerCard key={m.id} message={m} answer={m.answer} />
+                ))}
+                {pending && <ProgressSteps />}
+                {notice && <ErrorNotice key={notice.id} message={notice.message} retryAfter={notice.retryAfter} onRetry={notice.retryable ? retryNotice : undefined} />}
+                <div ref={endRef} />
+              </div>
+            </main>
+            <Composer pending={pending} onSend={(q) => void send(q)} />
+          </div>
+        </div>
+        <div aria-live="polite" role="status" className="sr-only">{announce}</div>
+      </div>
+    </SourcesProvider>
+  );
+}

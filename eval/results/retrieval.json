@@ -1,0 +1,912 @@
+{
+  "label": "REAL EMBEDDINGS",
+  "embedder": "text-embedding-3-small",
+  "cfg": {
+    "minSim": 0.25,
+    "abstainMaxLexCov": 0.5
+  },
+  "results": [
+    {
+      "id": "G01",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP01#3"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.648875198669325,
+      "maxLexCov": 0.833333333333333,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G02",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP02#4.1"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.671744976868668,
+      "maxLexCov": 0.666666666666667,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G03",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP03#3.3"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 3,
+        "total": 5
+      },
+      "topCosine": 0.651063182054792,
+      "maxLexCov": 0.714285714285714,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G04",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP04#3"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 3,
+        "total": 5
+      },
+      "topCosine": 0.65936847805012,
+      "maxLexCov": 0.75,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G05",
+      "holdout": true,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP08#2"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 3,
+        "total": 5
+      },
+      "topCosine": 0.435134610583246,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G06",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP05#2",
+        "SOP08#2",
+        "SOP08#4"
+      ],
+      "orRecall": {
+        "found": 3,
+        "total": 3
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 3
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 3,
+        "total": 3
+      },
+      "docPrec": {
+        "found": 4,
+        "total": 5
+      },
+      "topCosine": 0.775866536563256,
+      "maxLexCov": 0.888888888888889,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G07",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP04#4"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 4,
+        "total": 5
+      },
+      "topCosine": 0.594653793315839,
+      "maxLexCov": 0.833333333333333,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G08",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP02#5.1",
+        "SOP02#5.2"
+      ],
+      "orRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 2
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "docPrec": {
+        "found": 4,
+        "total": 5
+      },
+      "topCosine": 0.688373776004472,
+      "maxLexCov": 0.846153846153846,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G09",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP01#4/bellview-tower-1207-extra-step",
+        "SOP05#2",
+        "SOP05#7"
+      ],
+      "orRecall": {
+        "found": 3,
+        "total": 3
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 3
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 3,
+        "total": 3
+      },
+      "docPrec": {
+        "found": 3,
+        "total": 5
+      },
+      "topCosine": 0.648969527906596,
+      "maxLexCov": 0.625,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G10",
+      "holdout": true,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP09#2"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 2,
+        "total": 5
+      },
+      "topCosine": 0.577897612688588,
+      "maxLexCov": 0.8,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G11",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP06#4"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 1,
+        "total": 5
+      },
+      "topCosine": 0.456390251201672,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G12",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP06#4"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 1,
+        "total": 5
+      },
+      "topCosine": 0.487394007729462,
+      "maxLexCov": 0.857142857142857,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G13",
+      "holdout": true,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP02#5.1"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.646622662042177,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G14",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP05#3",
+        "SOP07#3"
+      ],
+      "orRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 2
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "docPrec": {
+        "found": 3,
+        "total": 5
+      },
+      "topCosine": 0.494988609375838,
+      "maxLexCov": 0.75,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G15",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP05#4",
+        "SOP05#6"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 2
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 2
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.662167160445084,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G16",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP05#5.1",
+        "SOP08#4",
+        "SOP08#7"
+      ],
+      "orRecall": {
+        "found": 3,
+        "total": 3
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 3
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 3,
+        "total": 3
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.514868108530122,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G17",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP04#2",
+        "SOP01#5"
+      ],
+      "orRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 2
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 2,
+        "total": 2
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.456979213280405,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G18",
+      "holdout": true,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP06#5"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 1,
+        "total": 5
+      },
+      "topCosine": 0.638874150175969,
+      "maxLexCov": 0.545454545454545,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G19",
+      "holdout": false,
+      "answerable": false,
+      "abstention": true,
+      "expected": [
+        "SOP03#4"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 2,
+        "total": 5
+      },
+      "topCosine": 0.548856250913466,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G20",
+      "holdout": false,
+      "answerable": false,
+      "abstention": true,
+      "expected": [],
+      "orRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "docPrec": {
+        "found": 0,
+        "total": 5
+      },
+      "topCosine": 0.588544244654453,
+      "maxLexCov": 0.5,
+      "gateFired": false,
+      "gateCannotFire": false
+    },
+    {
+      "id": "G21",
+      "holdout": true,
+      "answerable": false,
+      "abstention": true,
+      "expected": [],
+      "orRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "docPrec": {
+        "found": 0,
+        "total": 5
+      },
+      "topCosine": 0.370507716185822,
+      "maxLexCov": 0.5,
+      "gateFired": false,
+      "gateCannotFire": false
+    },
+    {
+      "id": "G22",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP05#6"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 3,
+        "total": 5
+      },
+      "topCosine": 0.513286221615838,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G23",
+      "holdout": true,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP07#2"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 1,
+        "total": 5
+      },
+      "topCosine": 0.617732226074547,
+      "maxLexCov": 0.8,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G24",
+      "holdout": false,
+      "answerable": false,
+      "abstention": true,
+      "expected": [
+        "SOP01#4/bellview-tower-1207-extra-step"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 4,
+        "total": 5
+      },
+      "topCosine": 0.616428845086319,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G25",
+      "holdout": false,
+      "answerable": false,
+      "abstention": true,
+      "expected": [
+        "SOP01#8"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 2,
+        "total": 5
+      },
+      "topCosine": 0.512676502051535,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G26",
+      "holdout": true,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP08#2"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.623684944659096,
+      "maxLexCov": 0.625,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G27",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP05#3"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 4,
+        "total": 5
+      },
+      "topCosine": 0.606781141024015,
+      "maxLexCov": 0.833333333333333,
+      "gateFired": false,
+      "gateCannotFire": true
+    },
+    {
+      "id": "G28",
+      "holdout": true,
+      "answerable": false,
+      "abstention": true,
+      "expected": [],
+      "orRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "docPrec": {
+        "found": 0,
+        "total": 5
+      },
+      "topCosine": 0.236196640328714,
+      "maxLexCov": 0.4,
+      "gateFired": true,
+      "gateCannotFire": false
+    },
+    {
+      "id": "G29",
+      "holdout": false,
+      "answerable": false,
+      "abstention": true,
+      "expected": [],
+      "orRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 0,
+        "total": 0
+      },
+      "docPrec": {
+        "found": 0,
+        "total": 5
+      },
+      "topCosine": 0.363273989568854,
+      "maxLexCov": 0.4,
+      "gateFired": false,
+      "gateCannotFire": false
+    },
+    {
+      "id": "G30",
+      "holdout": false,
+      "answerable": true,
+      "abstention": false,
+      "expected": [
+        "SOP02#5.1"
+      ],
+      "orRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "andOverflow": false,
+      "hybridRecall": {
+        "found": 1,
+        "total": 1
+      },
+      "docPrec": {
+        "found": 5,
+        "total": 5
+      },
+      "topCosine": 0.680814988713998,
+      "maxLexCov": 1,
+      "gateFired": false,
+      "gateCannotFire": true
+    }
+  ]
+}
