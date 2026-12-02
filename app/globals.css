@@ -119,6 +119,11 @@ html[data-hidden="true"] .hp-atm *, html[data-hidden="true"] .hp-atm { animation
 }
 .hp-composer:focus-within .hp-composer-glow { opacity: 0.95; transform: scaleX(1.08); }
 .hp-composer[data-pending="true"] .hp-composer-glow { opacity: 0.8; animation: hp-breathe 2.4s ease-in-out infinite; }
+.hp-mic { color: var(--on-dark-mid); border: 1px solid rgba(217, 198, 154, 0.35); background: transparent; transition: background-color 0.2s, color 0.2s; }
+.hp-mic:hover:not(:disabled) { background: rgba(217, 198, 154, 0.14); color: var(--on-dark); }
+.hp-mic:disabled { opacity: 0.5; }
+.hp-mic[data-listening="true"] { background: var(--brass-m); color: var(--rf-0); border-color: var(--brass-m); }
+@media (prefers-reduced-motion: no-preference) { .hp-mic[data-listening="true"] { animation: hp-breathe 1.6s ease-in-out infinite; } }
 .hp-composer-capsule {
   position: relative; border-radius: 30px; isolation: isolate;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04)), rgba(5, 24, 18, 0.62);
